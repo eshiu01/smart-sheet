@@ -74,26 +74,25 @@ import java.nio.ByteOrder
 import java.util.LinkedList
 import java.util.Queue
 import java.util.UUID
-
 import java.io.File
 import java.io.FileWriter
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import android.os.Environment
-import java.io.FileOutputStream
+import android.webkit.WebView
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import java.util.Locale
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import java.io.BufferedWriter
-
-
 import android.bluetooth.le.ScanFilter as LeScanFilter
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.remember
+import androidx.compose.ui.viewinterop.AndroidView
 
 
 var isScanning by mutableStateOf(false)
@@ -110,8 +109,11 @@ var heatmapData by mutableStateOf(Array<Int?>(3200) { null })
 
 class MainActivity : ComponentActivity() {
 
+
     private var isSubscriptionComplete = false
     private val characteristicQueue: Queue<BluetoothGattCharacteristic> = LinkedList()
+    private var is3DMode by mutableStateOf(false)
+
 
     companion object {
         private const val PERMISSION_REQUEST_CODE = 1
@@ -122,14 +124,56 @@ class MainActivity : ComponentActivity() {
         bluetoothManager.adapter
     }
 
+    // --- 1) Keep your existing states for BLE:
+    private var connect_successful_flag = false
+    private var isSavingData           = false
+    // (and any others you already have)...
+
+    // --- 2) Add these for CSV “delta” mode:
+    private lateinit var baselineData: Array<UInt>
+    private lateinit var sensorData: Array<UInt>
+    private lateinit var deltaFrame: Array<Int?>   // exactly like your live “heatmapData”
+
+    // You can toggle between BLE vs. CSV-mode. For now, set this true for CSV testing:
+    private var useCsvDeltaMode = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Check and request permissions before setting content
-        if (!hasRequiredBluetoothPermissions()) {
-            requestRelevantRuntimePermissions()
+        // 1) Load all rows from the CSV
+        val reader = HeatmapCsvReader(this)
+        val sampleRows: List<List<Int>> = reader.loadSampleHeatmapData()
+
+        // Log how many rows we actually got
+        Log.d("HeatmapDebug", "CSV rows loaded: ${sampleRows.size}")
+
+        // 2) If there are at least two rows, use row 0 as baseline and row 1 as current.
+        //    Otherwise, if there's only one row, we'll “fake” a current row by shifting row 0 down by 1000 raw counts.
+        baselineData = Array(1600) { idx ->
+            sampleRows[0].getOrNull(idx)?.toUInt() ?: 0U
+        }
+        sensorData = Array(1600) { idx ->
+            sampleRows[67].getOrNull(idx)?.toUInt() ?: 0U
         }
 
+        // 3) Compute deltaFrame exactly as your live code does
+        deltaFrame = Array(1600) { i ->
+            val b: UInt = baselineData[i]
+            val s: UInt = sensorData[i]
+            if (b != 0U) {
+                (((b.toDouble() - s.toDouble()) / b.toDouble()) * 1_000_000).toInt()
+            } else {
+                null
+            }
+        }
+
+        // 4) Log min/max of deltaFrame so you know its actual range
+        val nonNullDeltas = deltaFrame.filterNotNull()
+        val minDelta = nonNullDeltas.minOrNull() ?: 0
+        val maxDelta = nonNullDeltas.maxOrNull() ?: 0
+        Log.d("HeatmapDebug", "deltaFrame min=$minDelta   max=$maxDelta")
+
+        // 5) Set up the Compose UI, swapping MatrixGrid’s data based on useCsvDeltaMode
         setContent {
             BLE_TESTTheme {
                 Scaffold(
@@ -141,35 +185,132 @@ class MainActivity : ComponentActivity() {
                             .padding(innerPadding),
                         contentAlignment = Alignment.TopCenter
                     ) {
+                        val vizModifier = Modifier
+                            .fillMaxWidth()
+                            .height(360.dp)
+                            .padding(horizontal = 8.dp)
+                        val scrollState = rememberScrollState()
                         Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(top = 10.dp)
+                            modifier = Modifier
+                                .verticalScroll(scrollState)
+                                .padding(top = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            // — Your existing BLE controls (buttons, etc.) —
                             MainContent(
-                                connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected" ,
+                                connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected",
                                 isCollectingData = isSavingData,
                                 onConnectClick = { toggleScanAndConnection() },
                                 onToggleDataCollection = { toggleSavingData() },
-                                onResetClick = {resetBluetoothConnection() }
+                                onResetClick = { resetBluetoothConnection() }
                             )
                             Spacer(modifier = Modifier.size(20.dp))
-                            MatrixGrid(heatmapData = heatmapData)
+
+                            // ** NEW: 2D / 3D toggle row **
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("2D", fontSize = 12.sp)
+                                Switch(
+                                    checked = is3DMode,
+                                    onCheckedChange = { is3DMode = it },
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                                Text("3D", fontSize = 12.sp)
+                            }
+
                             Spacer(modifier = Modifier.size(10.dp))
+
+                            // — Swap between live BLE vs. CSV-delta —
+                            val frameToShow: Array<Int?> =
+                                if (useCsvDeltaMode) deltaFrame else heatmapData
+
+                            // ** CONDITIONAL RENDERING **
+                            if (is3DMode) {
+                                Heatmap3DView(data = frameToShow, modifier = vizModifier)
+                            } else {
+                                Box(modifier = vizModifier,
+                                    contentAlignment = Alignment.Center    // ← center the child
+                                    ) {
+                                    MatrixGrid(heatmapData = frameToShow)
+                                }
+                            }
+
+                            // ** Extra breathing room **
+                            Spacer(Modifier.height(10.dp))
+
+// pick a slightly different caption depending on mode
+                            val legendText = if (is3DMode) {
+                                "Surface height (∆-from-baseline × 10⁶)"
+                            } else {
+                                "Pressure (∆-from-baseline × 10⁶)"
+                            }
                             Text(
-                                text = "Pressure (mmHg)",
+                                text = legendText,
                                 fontSize = 10.sp,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
+
                             GradientBar()
-                            Spacer(modifier = Modifier.size(10.dp))
+                            Spacer(Modifier.height(10.dp))
                             GradientLabels()
                         }
-                        //setupRecyclerView() this funciton was suppose to display ongoing BT devices
+                        // setupRecyclerView() if you still need it
                     }
                 }
             }
         }
+
+//        // Check and request permissions before setting content
+//        if (!hasRequiredBluetoothPermissions()) {
+//            requestRelevantRuntimePermissions()
+//        }
+//
+//
+//
+//
+//        setContent {
+//            BLE_TESTTheme {
+//                Scaffold(
+//                    modifier = Modifier.fillMaxSize()
+//                ) { innerPadding ->
+//                    Box(
+//                        modifier = Modifier
+//                            .fillMaxSize()
+//                            .padding(innerPadding),
+//                        contentAlignment = Alignment.TopCenter
+//                    ) {
+//                        Column(
+//                            horizontalAlignment = Alignment.CenterHorizontally,
+//                            modifier = Modifier.padding(top = 10.dp)
+//                        ) {
+//                            MainContent(
+//                                connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected" ,
+//                                isCollectingData = isSavingData,
+//                                onConnectClick = { toggleScanAndConnection() },
+//                                onToggleDataCollection = { toggleSavingData() },
+//                                onResetClick = {resetBluetoothConnection() }
+//                            )
+//                            Spacer(modifier = Modifier.size(20.dp))
+//                            MatrixGrid(heatmapData = heatmapData)
+//                            Spacer(modifier = Modifier.size(10.dp))
+//                            Text(
+//                                text = "Pressure (mmHg)",
+//                                fontSize = 10.sp,
+//                                modifier = Modifier.padding(10.dp)
+//                            )
+//                            GradientBar()
+//                            Spacer(modifier = Modifier.size(10.dp))
+//                            GradientLabels()
+//                        }
+//                        //setupRecyclerView() this funciton was suppose to display ongoing BT devices
+//                    }
+//                }
+//            }
+//        }
+
+
+
     }
+
 
     var currentBluetoothGatt: BluetoothGatt? = null // Store the current Bluetooth GATT instance
 
@@ -177,7 +318,6 @@ class MainActivity : ComponentActivity() {
         if (!hasRequiredBluetoothPermissions()) {
             requestRelevantRuntimePermissions()
         } else {
-            // TODO: Perform BLE scan or connection here
             blescan()
         }
     }
@@ -399,7 +539,7 @@ class MainActivity : ComponentActivity() {
 
                     connect_successful_flag = true
                     Log.w("BluetoothGattCallback", "Successfully connected to $deviceAddress")
-                    // TODO: After connection is established, discover services
+
                     val bluetoothGatt = gatt
                     Handler(Looper.getMainLooper()).post {
                         bluetoothGatt.requestMtu(GATT_MAX_MTU_SIZE)
@@ -876,7 +1016,39 @@ class MainActivity : ComponentActivity() {
         heatmapData = updatedHeatmapData
     }
 
+@Composable
+fun Heatmap3DView(
+    data: Array<Int?>,
+    modifier: Modifier = Modifier) {
+    // 1) Convert 1D Array<Int?> into 40×40 List<List<Int>>
+    val zData: List<List<Int>> = remember(data) {
+        List(40) { row ->
+            List(40) { col ->
+                data.getOrNull(row * 40 + col) ?: 0
+            }
+        }
+    }
 
+    // 2) Serialize to JSON
+    val jsonZ = remember(zData) {
+        org.json.JSONArray(zData.map { row ->
+            org.json.JSONArray(row)
+        }).toString()
+    }
+
+    AndroidView(
+        factory = { ctx ->
+            android.webkit.WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                // load the HTML with injected data
+                val html = ctx.assets.open("heatmap3d.html").bufferedReader().use { it.readText() }
+                    .replace("__DATA_Z__", jsonZ)
+                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        modifier = modifier  // if you like some margin
+    )
+}
 
 
     //CSV Modules Parttt...
@@ -1186,12 +1358,12 @@ fun MatrixGrid(heatmapData: Array<Int?>) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
-        for (i in 0 until 40) {
+        for (column in 0 until 40) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(1.dp)
             ) {
-                for (j in 0 until 40) {
-                    val index = j * 40 + i
+                for (row in 0 until 40) {
+                    val index = row * 40 + column
                     val value = heatmapData.getOrNull(index)
                     val color = mapValueToColor(value)
                     MatrixCell(color)

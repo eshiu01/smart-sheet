@@ -20,7 +20,14 @@
 
 
     <!-- Bluetooth Hardware Features -->
-    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>
+<!--    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>-->
+<!--    Below ADDED for 3D-->
+    <uses-feature
+        android:glEsVersion="0x00020000"
+        android:required="true" />
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+
     <application
         android:hardwareAccelerated="true"
         android:allowBackup="true"
