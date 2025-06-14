@@ -93,6 +93,13 @@ import android.bluetooth.le.ScanFilter as LeScanFilter
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.remember
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import com.example.ble_test.pressureThreshold
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import com.example.ble_test.ui.MainContent
+import com.example.ble_test.ui.MatrixGrid
+import com.example.ble_test.ui.Heatmap3DView
 
 
 var isScanning by mutableStateOf(false)
@@ -110,14 +117,26 @@ var heatmapData by mutableStateOf(Array<Int?>(3200) { null })
 class MainActivity : ComponentActivity() {
 
 
+    companion object {
+        const val ROWS = 40
+        const val COLS = 40
+        const val CSV_DT_SEC = 0.5f
+        const val PERMISSION_REQUEST_CODE = 1
+        const val SCALING_FACTOR_PPM = 1_000_000
+
+    }
+
+
+
     private var isSubscriptionComplete = false
     private val characteristicQueue: Queue<BluetoothGattCharacteristic> = LinkedList()
     private var is3DMode by mutableStateOf(false)
 
+    // Continuous exceedance time per grid cell (seconds)
+    private val exceedTime = Array(ROWS) { FloatArray(COLS) { 0f } }
+    // Whether each grid cell has already issued an alert
+    private val alerted    = Array(ROWS) { BooleanArray(COLS) { false } }
 
-    companion object {
-        private const val PERMISSION_REQUEST_CODE = 1
-    }
 
     private val bluetoothAdapter: BluetoothAdapter? by lazy {
         val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
@@ -129,13 +148,12 @@ class MainActivity : ComponentActivity() {
     private var isSavingData           = false
     // (and any others you already have)...
 
-    // --- 2) Add these for CSV “delta” mode:
-    private lateinit var baselineData: Array<UInt>
-    private lateinit var sensorData: Array<UInt>
-    private lateinit var deltaFrame: Array<Int?>   // exactly like your live “heatmapData”
-
     // You can toggle between BLE vs. CSV-mode. For now, set this true for CSV testing:
     private var useCsvDeltaMode = true
+
+    // Use `state` to store the current CSV frame for Compose
+    private var csvFrame by mutableStateOf<Array<Int?>>(Array(1600) { null })
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,34 +162,40 @@ class MainActivity : ComponentActivity() {
         val reader = HeatmapCsvReader(this)
         val sampleRows: List<List<Int>> = reader.loadSampleHeatmapData()
 
-        // Log how many rows we actually got
-        Log.d("HeatmapDebug", "CSV rows loaded: ${sampleRows.size}")
+        //ADDING NEW FOR LIVE CSV DATA
+        val baselineRow = sampleRows.first()
 
-        // 2) If there are at least two rows, use row 0 as baseline and row 1 as current.
-        //    Otherwise, if there's only one row, we'll “fake” a current row by shifting row 0 down by 1000 raw counts.
-        baselineData = Array(1600) { idx ->
-            sampleRows[0].getOrNull(idx)?.toUInt() ?: 0U
-        }
-        sensorData = Array(1600) { idx ->
-            sampleRows[67].getOrNull(idx)?.toUInt() ?: 0U
-        }
+        // 2) Treat the remaining rows as playback frames
+        val csvPlaybackFrames: List<Array<Int?>> = sampleRows
+            .drop(1)                                       // drop the baseline
+            .map { sensorRow ->
+                // Each row becomes a frame represented by an Array<Int?>
+                Array(1600) { i ->
+                    val b = baselineRow.getOrNull(i) ?: 0
+                    val s = sensorRow.getOrNull(i) ?: 0
+                    if (b != 0) (((b - s).toDouble() / b) * SCALING_FACTOR_PPM).toInt() else null
+                }
+            }
 
-        // 3) Compute deltaFrame exactly as your live code does
-        deltaFrame = Array(1600) { i ->
-            val b: UInt = baselineData[i]
-            val s: UInt = sensorData[i]
-            if (b != 0U) {
-                (((b.toDouble() - s.toDouble()) / b.toDouble()) * 1_000_000).toInt()
-            } else {
-                null
+        csvFrame = csvPlaybackFrames.first()  // Display the first frame by default, one frame represent 1 full sensor map snapshot
+
+
+        lifecycleScope.launchWhenStarted {
+            while (useCsvDeltaMode) {
+                for (frame in csvPlaybackFrames) {
+                    csvFrame = frame          // Update state, triggers Compose UI redraw
+//                    checkAlerts(frame)            // trigger alert checking
+                    AlertManager.checkAlerts(csvFrame) { row, col, duration ->
+                        triggerAlert(row, col, duration)
+                    }
+
+
+                    delay((CSV_DT_SEC * 1000).toLong())
+                    if (!useCsvDeltaMode) break  // Stop loop if switching back to real-time mode
+                }
             }
         }
 
-        // 4) Log min/max of deltaFrame so you know its actual range
-        val nonNullDeltas = deltaFrame.filterNotNull()
-        val minDelta = nonNullDeltas.minOrNull() ?: 0
-        val maxDelta = nonNullDeltas.maxOrNull() ?: 0
-        Log.d("HeatmapDebug", "deltaFrame min=$minDelta   max=$maxDelta")
 
         // 5) Set up the Compose UI, swapping MatrixGrid’s data based on useCsvDeltaMode
         setContent {
@@ -185,10 +209,6 @@ class MainActivity : ComponentActivity() {
                             .padding(innerPadding),
                         contentAlignment = Alignment.TopCenter
                     ) {
-                        val vizModifier = Modifier
-                            .fillMaxWidth()
-                            .height(360.dp)
-                            .padding(horizontal = 8.dp)
                         val scrollState = rememberScrollState()
                         Column(
                             modifier = Modifier
@@ -221,15 +241,16 @@ class MainActivity : ComponentActivity() {
 
                             // — Swap between live BLE vs. CSV-delta —
                             val frameToShow: Array<Int?> =
-                                if (useCsvDeltaMode) deltaFrame else heatmapData
+                                if (useCsvDeltaMode) csvFrame else heatmapData
 
                             // ** CONDITIONAL RENDERING **
                             if (is3DMode) {
-                                Heatmap3DView(data = frameToShow, modifier = vizModifier)
+                                Heatmap3DView(data = frameToShow, modifier = Modifier.height(360.dp).fillMaxWidth())
                             } else {
-                                Box(modifier = vizModifier,
-                                    contentAlignment = Alignment.Center    // ← center the child
-                                    ) {
+                                Box(
+                                    modifier = Modifier.height(360.dp).fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     MatrixGrid(heatmapData = frameToShow)
                                 }
                             }
@@ -237,7 +258,7 @@ class MainActivity : ComponentActivity() {
                             // ** Extra breathing room **
                             Spacer(Modifier.height(10.dp))
 
-// pick a slightly different caption depending on mode
+                            // pick a slightly different caption depending on mode
                             val legendText = if (is3DMode) {
                                 "Surface height (∆-from-baseline × 10⁶)"
                             } else {
@@ -253,62 +274,22 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(10.dp))
                             GradientLabels()
                         }
-                        // setupRecyclerView() if you still need it
                     }
                 }
             }
         }
+    }
 
-//        // Check and request permissions before setting content
-//        if (!hasRequiredBluetoothPermissions()) {
-//            requestRelevantRuntimePermissions()
-//        }
-//
-//
-//
-//
-//        setContent {
-//            BLE_TESTTheme {
-//                Scaffold(
-//                    modifier = Modifier.fillMaxSize()
-//                ) { innerPadding ->
-//                    Box(
-//                        modifier = Modifier
-//                            .fillMaxSize()
-//                            .padding(innerPadding),
-//                        contentAlignment = Alignment.TopCenter
-//                    ) {
-//                        Column(
-//                            horizontalAlignment = Alignment.CenterHorizontally,
-//                            modifier = Modifier.padding(top = 10.dp)
-//                        ) {
-//                            MainContent(
-//                                connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected" ,
-//                                isCollectingData = isSavingData,
-//                                onConnectClick = { toggleScanAndConnection() },
-//                                onToggleDataCollection = { toggleSavingData() },
-//                                onResetClick = {resetBluetoothConnection() }
-//                            )
-//                            Spacer(modifier = Modifier.size(20.dp))
-//                            MatrixGrid(heatmapData = heatmapData)
-//                            Spacer(modifier = Modifier.size(10.dp))
-//                            Text(
-//                                text = "Pressure (mmHg)",
-//                                fontSize = 10.sp,
-//                                modifier = Modifier.padding(10.dp)
-//                            )
-//                            GradientBar()
-//                            Spacer(modifier = Modifier.size(10.dp))
-//                            GradientLabels()
-//                        }
-//                        //setupRecyclerView() this funciton was suppose to display ongoing BT devices
-//                    }
-//                }
-//            }
-//        }
-
-
-
+    /**
+     * Simple alert trigger function: logs a warning and (optionally) updates UI state.
+     *
+     * @param row the row index of the triggered cell
+     * @param col the column index of the triggered cell
+     */
+    private fun triggerAlert(row: Int, col: Int, duration: Float) {
+        Log.w("CSV-ALERT", "✅ Triggered alert at ($row,$col) — duration = $duration seconds")
+        // TODO: If UI highlighting is needed, store (row, col) in a State variable,
+        //       and apply border or blinking effect in Compose for that cell
     }
 
 
@@ -996,60 +977,23 @@ class MainActivity : ComponentActivity() {
             val baselineValue = baselineData[i]?.toInt() ?: 0
             val sensorValue = sensorData[i]?.toInt() ?: 0
 
-            // Ensure that the baseline value is not zero to prevent division by zero
-            if (baselineValue != 0) {
-                // Calculate the heatmap data as a 32-bit integer
-
-                //**CHANGES MADE JUNE 2nd 2025
-                //val heatmapValue = ((sensorValue - baselineValue) / baselineValue.toDouble() * 1000000).toInt()
-                val heatmapValue = ((baselineValue - sensorValue) / baselineValue.toDouble() * 1000000).toInt()
-
-                // Assign the calculated value to the heatmap data array
-                updatedHeatmapData[i] = heatmapValue
+            updatedHeatmapData[i] = if (baselineValue != 0) {
+                ((baselineValue - sensorValue) / baselineValue.toDouble() * SCALING_FACTOR_PPM).toInt()
             } else {
-                // Handle the case where the baseline value is zero by assigning null
-                updatedHeatmapData[i] = null
+                null
             }
         }
 
-        // Update the heatmapData state with the calculated values
         heatmapData = updatedHeatmapData
-    }
 
-@Composable
-fun Heatmap3DView(
-    data: Array<Int?>,
-    modifier: Modifier = Modifier) {
-    // 1) Convert 1D Array<Int?> into 40×40 List<List<Int>>
-    val zData: List<List<Int>> = remember(data) {
-        List(40) { row ->
-            List(40) { col ->
-                data.getOrNull(row * 40 + col) ?: 0
-            }
+//        checkAlerts(heatmapData)
+        AlertManager.checkAlerts(csvFrame) { row, col, duration ->
+            triggerAlert(row, col, duration)
         }
+
+
+
     }
-
-    // 2) Serialize to JSON
-    val jsonZ = remember(zData) {
-        org.json.JSONArray(zData.map { row ->
-            org.json.JSONArray(row)
-        }).toString()
-    }
-
-    AndroidView(
-        factory = { ctx ->
-            android.webkit.WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                // load the HTML with injected data
-                val html = ctx.assets.open("heatmap3d.html").bufferedReader().use { it.readText() }
-                    .replace("__DATA_Z__", jsonZ)
-                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-            }
-        },
-        modifier = modifier  // if you like some margin
-    )
-}
-
 
     //CSV Modules Parttt...
     private var lastTimeStamp: Long = System.currentTimeMillis()
@@ -1179,70 +1123,6 @@ fun Heatmap3DView(
 
 }
 
-
-//User Interface Design Parttttt.... (GUI)
-
-@Composable
-fun MainContent(
-    connectionStatus: String,
-    isCollectingData: Boolean,
-    onConnectClick: () -> Unit,
-    onToggleDataCollection: () -> Unit,
-    onResetClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp) // Small gap between rows
-    ) {
-        Text(
-            text = "SmartSheet App V2",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 10.dp, top = 40.dp) // Gap between text and buttons
-        )
-        Text(
-            text = "Connection Status: $connectionStatus",
-            fontSize = 14.sp,
-            modifier = Modifier.padding(bottom = 20.dp)
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            CustomButton(text = "Baseline", onClick = {
-                isCapturingBaseline = true // Set the flag to true to capture baseline data
-                Log.d("Baseline Capture", "Baseline  started")
-            })
-            CustomButton(
-                text = "Scan",
-                onClick = onConnectClick // Pass the scan toggle logic here
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
-            CustomButton(
-                text = if (isCollectingData) "Saving Data" else "Save Data",
-                onClick = onToggleDataCollection
-            )
-            CustomButton(text = "Reset", onClick = onResetClick)
-        }
-    }
-}
-
-@Composable
-fun CustomButton(text: String, onClick: () -> Unit = {}) {
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF164a7e)),
-        modifier = Modifier.size(150.dp, 45.dp)
-    ) {
-        Text(text = text, color = Color.White)
-    }
-}
-
-
 //HEAT MAP PARRTTTT...
 val darkRed = Color(0xFF790606)  // Dark Red
 val red = Color(0xFFFF0000)      // Red
@@ -1260,44 +1140,6 @@ fun interpolateColor(colorStart: Color, colorEnd: Color, fraction: Float): Color
     val a = colorStart.alpha + (colorEnd.alpha - colorStart.alpha) * fraction
     return Color(r, g, b, a)
 }
-
-
-//fun mapValueToColor(value: Int?): Color {
-//    if (value == null) return Color.White
-//
-//    return when {
-//        value < 1943 -> white
-//        value in 1943..7770 -> {
-//            val fraction = (value - 1943) / (7770 - 1943).toFloat()
-//            interpolateColor(white, lightBlue, fraction)
-//        }
-//        value in 7770..15540 -> {
-//            val fraction = (value - 7770) / (15540 - 7770).toFloat()
-//            interpolateColor(lightBlue, blue, fraction)
-//        }
-//        value in 15540..23310 -> {
-//            val fraction = (value - 15540) / (23310 - 15540).toFloat()
-//            interpolateColor(blue, green, fraction)
-//        }
-//        value in 23310..31080 -> {
-//            val fraction = (value - 23310) / (31080 - 23310).toFloat()
-//            interpolateColor(green, yellow, fraction)
-//        }
-//        value in 31080..38850 -> {
-//            val fraction = (value - 31080) / (38850 - 31080).toFloat()
-//            interpolateColor(yellow, orange, fraction)
-//        }
-//        value in 38850..46620 -> {
-//            val fraction = (value - 38850) / (46620 - 38850).toFloat()
-//            interpolateColor(orange, red, fraction)
-//        }
-//        value in 46620..51800 -> {
-//            val fraction = (value - 46620) / (51800 - 46620).toFloat()
-//            interpolateColor(red, darkRed, fraction)
-//        }
-//        else -> darkRed
-//    }
-//}
 
 fun mapValueToColor(value: Int?): Color {
     if (value == null) return Color.White
@@ -1350,38 +1192,6 @@ fun mapValueToColor(value: Int?): Color {
     }
 }
 
-
-
-@Composable
-fun MatrixGrid(heatmapData: Array<Int?>) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp)
-    ) {
-        for (column in 0 until 40) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                for (row in 0 until 40) {
-                    val index = row * 40 + column
-                    val value = heatmapData.getOrNull(index)
-                    val color = mapValueToColor(value)
-                    MatrixCell(color)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MatrixCell(color: Color) {
-    Box(
-        modifier = Modifier
-            .size(8.dp)
-            .background(color)
-            .border(0.5.dp, Color(0xFF808080))
-    )
-}
 
 @Composable
 fun GradientBar() {

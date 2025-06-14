@@ -1,0 +1,56 @@
+package com.example.ble_test
+
+import android.util.Log
+
+object AlertManager {
+    private const val ROWS = 40
+    private const val COLS = 40
+    private const val CSV_DT_SEC = 0.5f
+    private const val ALERT_DURATION_SEC = 3f
+
+    // Continuous exceedance time per grid cell (seconds)
+    private val exceedTime = Array(ROWS) { FloatArray(COLS) { 0f } }
+    // Whether each grid cell has already issued an alert
+    private val alerted    = Array(ROWS) { BooleanArray(COLS) { false } }
+
+    fun reset() {
+        for (r in 0 until ROWS) {
+            for (c in 0 until COLS) {
+                exceedTime[r][c] = 0f
+                alerted[r][c] = false
+            }
+        }
+    }
+
+    fun checkAlerts(frame: Array<Int?>, onAlert: (row: Int, col: Int, duration: Float) -> Unit) {
+        for (r in 0 until ROWS) {
+            for (c in 0 until COLS) {
+                // 1) Get current pressure value at this cell (treat null as 0)
+                val P = frame[r * COLS + c] ?: 0
+
+                // 2) Calculate the new time assuming this cell stays over threshold
+                val tNew = exceedTime[r][c] + CSV_DT_SEC
+                val tMin = tNew / 60f
+
+                // 3) Compute the safe pressure threshold for the current time
+                val thresh = pressureThreshold(tMin)
+
+                // 4) compare with the threshold
+                //TODO:calibrate frame[] to be kPa?
+                if (P >= thresh) {
+                    exceedTime[r][c] = tNew
+                    Log.d("DEBUG", "Cell ($r,$c) accumulating: ${exceedTime[r][c]}")
+                } else {
+                    exceedTime[r][c] = 0f
+                    alerted[r][c] = false
+                }
+
+                // 5) If pressure has exceeded threshold long enough and not yet alerted, trigger
+                if (exceedTime[r][c] >= ALERT_DURATION_SEC && !alerted[r][c]) {
+                    onAlert(r, c, exceedTime[r][c])
+                    alerted[r][c] = true
+                }
+            }
+        }
+    }
+}
