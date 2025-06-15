@@ -100,6 +100,11 @@ import kotlinx.coroutines.delay
 import com.example.ble_test.ui.MainContent
 import com.example.ble_test.ui.MatrixGrid
 import com.example.ble_test.ui.Heatmap3DView
+import com.example.ble_test.CsvLogger
+import com.example.ble_test.GradientBar
+import com.example.ble_test.GradientLabels
+import com.example.ble_test.mapValueToColor
+
 
 
 var isScanning by mutableStateOf(false)
@@ -108,7 +113,8 @@ var isCapturingBaseline by mutableStateOf(false)
 var isSavingData by mutableStateOf(false) // Track saving state
 var sensorData by mutableStateOf(Array<UInt?>(1600) { null })
 var baselineData by mutableStateOf(Array<UInt?>(1600) { null })
-var heatmapData by mutableStateOf(Array<Int?>(3200) { null })
+var heatmapData by mutableStateOf(Array<Int?>(3200) { null })   //TODO do we need 3200?
+
 
 
 @Suppress("DEPRECATION")
@@ -125,7 +131,8 @@ class MainActivity : ComponentActivity() {
         const val SCALING_FACTOR_PPM = 1_000_000
 
     }
-
+    // guarantee it will be initialized before use, and the variable is not nullable
+    private lateinit var csvLogger: CsvLogger
 
 
     private var isSubscriptionComplete = false
@@ -157,6 +164,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // ✅ Initialize logger right after super.onCreate
+        csvLogger = CsvLogger(this)
 
         // 1) Load all rows from the CSV
         val reader = HeatmapCsvReader(this)
@@ -945,13 +955,14 @@ class MainActivity : ComponentActivity() {
         sensorData = updatedSensorData
 
         // Check if the last characteristic (starting at 1524) has finished filling its values
-        if (startIndex == 0) {  //change this to 1524 when fully implemented
+        if (startIndex == 1524) {  //change this to 1524 when fully implemented
             Log.d("Sensor Data Update", "All sensor data collected, ready to write to CSV.")
             // This indicates the last set of data for characteristic 7 is filled
             // Only write to CSV if saving is enabled
             if (isSavingData) {
                 Log.d("Sensor Data Update", "Saving data to CSV.")
-                writeDataToCSV()
+//                writeDataToCSV()
+                csvLogger.logSensorData(sensorData)
             }
         } else {
             Log.d("Sensor Data Update", "Data update complete. Waiting for more data.")
@@ -971,7 +982,7 @@ class MainActivity : ComponentActivity() {
     @Synchronized
     private fun updateHeatmapData() {
         // Create an array of nullable Ints to store the calculated heatmap data
-        val updatedHeatmapData = Array<Int?>(3200) { null }
+        val updatedHeatmapData = Array<Int?>(3200) { null } //TODO do we need 3200?
 
         for (i in sensorData.indices) {
             val baselineValue = baselineData[i]?.toInt() ?: 0
@@ -987,101 +998,101 @@ class MainActivity : ComponentActivity() {
         heatmapData = updatedHeatmapData
 
 //        checkAlerts(heatmapData)
-        AlertManager.checkAlerts(csvFrame) { row, col, duration ->
+        AlertManager.checkAlerts(heatmapData) { row, col, duration ->
             triggerAlert(row, col, duration)
         }
-
-
 
     }
 
     //CSV Modules Parttt...
-    private var lastTimeStamp: Long = System.currentTimeMillis()
+//    private var lastTimeStamp: Long = System.currentTimeMillis()
 
     private fun toggleSavingData() {
         isSavingData = !isSavingData
-        if (isSavingData) {
-            createCSVFile()
-        } else {
-            closeCSVFile()
-        }
+        if (isSavingData) csvLogger.startLogging() else csvLogger.stopLogging()
+//        if (isSavingData) {
+//            createCSVFile()
+//        } else {
+//            closeCSVFile()
+//        }
     }
-
-    private fun createCSVFile() {
-        Log.d("CSV File","Creating CSV file")
-        val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
-        val currentTime = dateFormat.format(Date())
-        val csvFileName = "sensorData_$currentTime.csv"
-
-        // Path to Android device's storage
-        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-
-        // Create the CSV file in the Downloads directory
-        csvFile = File(downloadsDir, csvFileName)
-
-        try {
-            if (!csvFile.exists()) {
-                csvFile.createNewFile()
-            }
-            isFileOpen = true // Mark the file as open
-            bufferedWriter = BufferedWriter(FileWriter(csvFile, true)) // Open the file for writing
-
-            // Write the header row, now with Timestamp and Time Interval
-            bufferedWriter?.apply {
-                val headerRow = "Timestamp,Time Interval (s)," + (0..1599).joinToString(separator = ",") { "Index$it" }
-                append(headerRow)
-                newLine() // Move to the next row in the CSV file
-                flush() // Ensure the header is written immediately
-            }
-
-            Log.d("CSV File", "Wrote the header row to CSV file")
-        } catch (e: IOException) {
-            e.printStackTrace()
-            Log.e("CSV File", "Error creating CSV file: ${e.message}")
-        }
-    }
-
-    private fun closeCSVFile() {
-        try {
-            bufferedWriter?.close() // Close the BufferedWriter
-            isFileOpen = false // Mark the file as closed
-            Log.d("CSV Write", "CSV file closed")
-        } catch (e: IOException) {
-            e.printStackTrace()
-        }
-    }
-
-    @Synchronized
-    private fun writeDataToCSV() {
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                if (isFileOpen) {
-                    val currentTimeStamp = System.currentTimeMillis()
-                    val timeInterval = (currentTimeStamp - lastTimeStamp) / 1000.0 // Convert milliseconds to seconds
-                    lastTimeStamp = currentTimeStamp
-
-                    val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
-                    val formattedTimestamp = dateFormat.format(Date(currentTimeStamp))
-
-                    val formattedTimeInterval = String.format(Locale.getDefault(), "%.4f", timeInterval) // Format to 4 decimal places
-
-                    val csvLine = "$formattedTimestamp,$formattedTimeInterval," +
-                            sensorData.joinToString(separator = ",") { (it ?: "0u").toString() }
-
-
-                    bufferedWriter?.let { writer ->
-                        writer.append(csvLine)
-                        writer.newLine() // Move to the next row in the CSV file
-                        writer.flush() // Ensure the data is written immediately
-                    }
-                    Log.d("CSV Write", "Successfully wrote data to CSV")
-                }
-            } catch (e: IOException) {
-                e.printStackTrace()
-                Log.e("CSV Write", "Error writing to CSV file: ${e.message}")
-            }
-        }
-    }
+//
+//    private fun createCSVFile() {
+//        Log.d("CSV File","Creating CSV file")
+//        val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+//        val currentTime = dateFormat.format(Date())
+//        val csvFileName = "sensorData_$currentTime.csv"
+//
+//        // Path to Android device's storage
+//        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+//
+//        // Create the CSV file in the Downloads directory
+//        csvFile = File(downloadsDir, csvFileName)
+//
+//        try {
+//            if (!csvFile.exists()) {
+//                csvFile.createNewFile()
+//            }
+//            isFileOpen = true // Mark the file as open
+//            bufferedWriter = BufferedWriter(FileWriter(csvFile, true)) // Open the file for writing
+//
+//            // Write the header row, now with Timestamp and Time Interval
+//            bufferedWriter?.apply {
+//                val headerRow = "Timestamp,Time Interval (s)," + (0..1599).joinToString(separator = ",") { "Index$it" }
+//                append(headerRow)
+//                newLine() // Move to the next row in the CSV file
+//                flush() // Ensure the header is written immediately
+//            }
+//
+//            Log.d("CSV File", "Wrote the header row to CSV file")
+//        } catch (e: IOException) {
+//            e.printStackTrace()
+//            Log.e("CSV File", "Error creating CSV file: ${e.message}")
+//        }
+//    }
+//
+//    private fun closeCSVFile() {
+//        try {
+//            bufferedWriter?.close() // Close the BufferedWriter
+//            isFileOpen = false // Mark the file as closed
+//            Log.d("CSV Write", "CSV file closed")
+//        } catch (e: IOException) {
+//            e.printStackTrace()
+//        }
+//    }
+//
+//    @Synchronized
+//    private fun writeDataToCSV() {
+//        CoroutineScope(Dispatchers.IO).launch {
+//            try {
+//                if (isFileOpen) {
+//                    val currentTimeStamp = System.currentTimeMillis()
+//                    // how many seconds passed since previous row was written
+//                    val timeInterval = (currentTimeStamp - lastTimeStamp) / 1000.0 // Convert milliseconds to seconds
+//                    lastTimeStamp = currentTimeStamp
+//
+//                    val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+//                    val formattedTimestamp = dateFormat.format(Date(currentTimeStamp))
+//
+//                    val formattedTimeInterval = String.format(Locale.getDefault(), "%.4f", timeInterval) // Format to 4 decimal places
+//
+//                    val csvLine = "$formattedTimestamp,$formattedTimeInterval," +
+//                            sensorData.joinToString(separator = ",") { (it ?: "0u").toString() }
+//
+//
+//                    bufferedWriter?.let { writer ->
+//                        writer.append(csvLine)
+//                        writer.newLine() // Move to the next row in the CSV file
+//                        writer.flush() // Ensure the data is written immediately
+//                    }
+//                    Log.d("CSV Write", "Successfully wrote data to CSV")
+//                }
+//            } catch (e: IOException) {
+//                e.printStackTrace()
+//                Log.e("CSV Write", "Error writing to CSV file: ${e.message}")
+//            }
+//        }
+//    }
 
     // OTHER STUFF PART
 
@@ -1124,117 +1135,117 @@ class MainActivity : ComponentActivity() {
 }
 
 //HEAT MAP PARRTTTT...
-val darkRed = Color(0xFF790606)  // Dark Red
-val red = Color(0xFFFF0000)      // Red
-val orange = Color(0xFFFFA500)   // Orange
-val yellow = Color(0xFFFAD200)   // Yellow
-val green = Color(0xFF00E209)    // Green
-val blue = Color(0xFF0074C9)     // Blue
-val lightBlue = Color(0xFF1FBCFF) // Light Blue
-val white = Color(0xFFFFFFFF)    // White
-
-fun interpolateColor(colorStart: Color, colorEnd: Color, fraction: Float): Color {
-    val r = colorStart.red + (colorEnd.red - colorStart.red) * fraction
-    val g = colorStart.green + (colorEnd.green - colorStart.green) * fraction
-    val b = colorStart.blue + (colorEnd.blue - colorStart.blue) * fraction
-    val a = colorStart.alpha + (colorEnd.alpha - colorStart.alpha) * fraction
-    return Color(r, g, b, a)
-}
-
-fun mapValueToColor(value: Int?): Color {
-    if (value == null) return Color.White
-
-    // Define range boundaries, using relative change in sensor value
-    // value = int[(sensorData- BaselineData)/ BaselineData *10e6]
-    val slope = 129.5
-    val maxp = 400 //mmHg
-
-    val whiteStart =  (slope*maxp*0.03).toInt() //~below 3% 1554
-    val lightBlueStart = (slope*maxp*0.15).toInt()
-    val blueStart = (slope*maxp*0.3).toInt()
-    val greenStart = (slope*maxp*0.45).toInt()
-    val yellowStart = (slope*maxp*0.6).toInt()
-    val orangeStart = (slope*maxp*0.75).toInt()
-    val redStart = (slope*maxp*0.9).toInt()
-    val darkRedStart = (slope*maxp*1.0).toInt()
-
-    return when {
-        value < whiteStart -> white
-        value in whiteStart until lightBlueStart -> {
-            val fraction = (value - whiteStart) / (lightBlueStart - whiteStart).toFloat()
-            interpolateColor(white, lightBlue, fraction)
-        }
-        value in lightBlueStart until blueStart -> {
-            val fraction = (value - lightBlueStart) / (blueStart - lightBlueStart).toFloat()
-            interpolateColor(lightBlue, blue, fraction)
-        }
-        value in blueStart until greenStart -> {
-            val fraction = (value - blueStart) / (greenStart - blueStart).toFloat()
-            interpolateColor(blue, green, fraction)
-        }
-        value in greenStart until yellowStart -> {
-            val fraction = (value - greenStart) / (yellowStart - greenStart).toFloat()
-            interpolateColor(green, yellow, fraction)
-        }
-        value in yellowStart until orangeStart -> {
-            val fraction = (value - yellowStart) / (orangeStart - yellowStart).toFloat()
-            interpolateColor(yellow, orange, fraction)
-        }
-        value in orangeStart until redStart -> {
-            val fraction = (value - orangeStart) / (redStart - orangeStart).toFloat()
-            interpolateColor(orange, red, fraction)
-        }
-        value in redStart until darkRedStart -> {
-            val fraction = (value - redStart) / (darkRedStart - redStart).toFloat()
-            interpolateColor(red, darkRed, fraction)
-        }
-        else -> darkRed
-    }
-}
-
-
-@Composable
-fun GradientBar() {
-    Box(
-        modifier = Modifier
-            .requiredHeight(height = 15.dp)
-            .padding(horizontal = 15.dp) // Left and right padding
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape = RoundedCornerShape(5.dp))
-                .background(
-                    brush = Brush.linearGradient(
-                        0f to Color(0xFFFFFFFF),
-                        0.15f to Color(0xFF1FBCFF),
-                        0.30f to Color(0xFF0074C9),
-                        0.45f to Color(0xFF00E209),
-                        0.60f to Color(0xFFFFEB3B),
-                        0.75f to Color(0xFFFF5722),
-                        0.90f to Color(0xFFFF0000),
-                        1f to Color(0xFF790606),
-                    )
-                )
-        )
-    }
-}
-
-@Composable
-fun GradientLabels() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 15.dp), //left and right padding
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(text = "0", fontSize = 10.sp)
-        Text(text = "100", fontSize = 10.sp)
-        Text(text = "200", fontSize = 10.sp)
-        Text(text = "300", fontSize = 10.sp)
-        Text(text = "400+", fontSize = 10.sp)
-    }
-}
+//val darkRed = Color(0xFF790606)  // Dark Red
+//val red = Color(0xFFFF0000)      // Red
+//val orange = Color(0xFFFFA500)   // Orange
+//val yellow = Color(0xFFFAD200)   // Yellow
+//val green = Color(0xFF00E209)    // Green
+//val blue = Color(0xFF0074C9)     // Blue
+//val lightBlue = Color(0xFF1FBCFF) // Light Blue
+//val white = Color(0xFFFFFFFF)    // White
+//
+//fun interpolateColor(colorStart: Color, colorEnd: Color, fraction: Float): Color {
+//    val r = colorStart.red + (colorEnd.red - colorStart.red) * fraction
+//    val g = colorStart.green + (colorEnd.green - colorStart.green) * fraction
+//    val b = colorStart.blue + (colorEnd.blue - colorStart.blue) * fraction
+//    val a = colorStart.alpha + (colorEnd.alpha - colorStart.alpha) * fraction
+//    return Color(r, g, b, a)
+//}
+//
+//fun mapValueToColor(value: Int?): Color {
+//    if (value == null) return Color.White
+//
+//    // Define range boundaries, using relative change in sensor value
+//    // value = int[(sensorData- BaselineData)/ BaselineData *10e6]
+//    val slope = 129.5
+//    val maxp = 400 //mmHg
+//
+//    val whiteStart =  (slope*maxp*0.03).toInt() //~below 3% 1554
+//    val lightBlueStart = (slope*maxp*0.15).toInt()
+//    val blueStart = (slope*maxp*0.3).toInt()
+//    val greenStart = (slope*maxp*0.45).toInt()
+//    val yellowStart = (slope*maxp*0.6).toInt()
+//    val orangeStart = (slope*maxp*0.75).toInt()
+//    val redStart = (slope*maxp*0.9).toInt()
+//    val darkRedStart = (slope*maxp*1.0).toInt()
+//
+//    return when {
+//        value < whiteStart -> white
+//        value in whiteStart until lightBlueStart -> {
+//            val fraction = (value - whiteStart) / (lightBlueStart - whiteStart).toFloat()
+//            interpolateColor(white, lightBlue, fraction)
+//        }
+//        value in lightBlueStart until blueStart -> {
+//            val fraction = (value - lightBlueStart) / (blueStart - lightBlueStart).toFloat()
+//            interpolateColor(lightBlue, blue, fraction)
+//        }
+//        value in blueStart until greenStart -> {
+//            val fraction = (value - blueStart) / (greenStart - blueStart).toFloat()
+//            interpolateColor(blue, green, fraction)
+//        }
+//        value in greenStart until yellowStart -> {
+//            val fraction = (value - greenStart) / (yellowStart - greenStart).toFloat()
+//            interpolateColor(green, yellow, fraction)
+//        }
+//        value in yellowStart until orangeStart -> {
+//            val fraction = (value - yellowStart) / (orangeStart - yellowStart).toFloat()
+//            interpolateColor(yellow, orange, fraction)
+//        }
+//        value in orangeStart until redStart -> {
+//            val fraction = (value - orangeStart) / (redStart - orangeStart).toFloat()
+//            interpolateColor(orange, red, fraction)
+//        }
+//        value in redStart until darkRedStart -> {
+//            val fraction = (value - redStart) / (darkRedStart - redStart).toFloat()
+//            interpolateColor(red, darkRed, fraction)
+//        }
+//        else -> darkRed
+//    }
+//}
+//
+//
+//@Composable
+//fun GradientBar() {
+//    Box(
+//        modifier = Modifier
+//            .requiredHeight(height = 15.dp)
+//            .padding(horizontal = 15.dp) // Left and right padding
+//    ) {
+//        Box(
+//            modifier = Modifier
+//                .fillMaxSize()
+//                .clip(shape = RoundedCornerShape(5.dp))
+//                .background(
+//                    brush = Brush.linearGradient(
+//                        0f to Color(0xFFFFFFFF),
+//                        0.15f to Color(0xFF1FBCFF),
+//                        0.30f to Color(0xFF0074C9),
+//                        0.45f to Color(0xFF00E209),
+//                        0.60f to Color(0xFFFFEB3B),
+//                        0.75f to Color(0xFFFF5722),
+//                        0.90f to Color(0xFFFF0000),
+//                        1f to Color(0xFF790606),
+//                    )
+//                )
+//        )
+//    }
+//}
+//
+//@Composable
+//fun GradientLabels() {
+//    Row(
+//        modifier = Modifier
+//            .fillMaxWidth()
+//            .padding(horizontal = 15.dp), //left and right padding
+//        horizontalArrangement = Arrangement.SpaceBetween
+//    ) {
+//        Text(text = "0", fontSize = 10.sp)
+//        Text(text = "100", fontSize = 10.sp)
+//        Text(text = "200", fontSize = 10.sp)
+//        Text(text = "300", fontSize = 10.sp)
+//        Text(text = "400+", fontSize = 10.sp)
+//    }
+//}
 
 
 
