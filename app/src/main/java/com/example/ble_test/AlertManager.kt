@@ -22,11 +22,18 @@ object AlertManager {
         }
     }
 
-    fun checkAlerts(frame: Array<Int?>, onAlert: (row: Int, col: Int, duration: Float) -> Unit) {
+    fun checkAlerts
+                (
+        frame: Array<Float>,
+        onAlert: (row: Int, col: Int, duration: Float, pressure: Float) -> Unit
+    )
+//                (frame: Array<Int?>, onAlert: (row: Int, col: Int, duration: Float) -> Unit)
+    {
         for (r in 0 until ROWS) {
             for (c in 0 until COLS) {
                 // 1) Get current pressure value at this cell (treat null as 0)
-                val P = frame[r * COLS + c] ?: 0
+//                val P = frame[r * COLS + c] ?: 0
+                val P: Float = frame[r * COLS + c]
 
                 // 2) Calculate the new time assuming this cell stays over threshold
                 val tNew = exceedTime[r][c] + CSV_DT_SEC
@@ -47,7 +54,7 @@ object AlertManager {
 
                 // 5) If pressure has exceeded threshold long enough and not yet alerted, trigger
                 if (exceedTime[r][c] >= ALERT_DURATION_SEC && !alerted[r][c]) {
-                    onAlert(r, c, exceedTime[r][c])
+                    onAlert(r, c, exceedTime[r][c], P)
                     alerted[r][c] = true
                 }
             }
