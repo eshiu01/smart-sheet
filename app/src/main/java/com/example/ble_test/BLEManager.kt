@@ -73,14 +73,6 @@ class BLEManager(
     // 同时应用两个过滤器：
     private val filters = listOf(nameFilter, serviceUuidFilter)
 
-
-//    private val deviceNameFilter = ScanFilter.Builder()
-//        .setDeviceName("NS") // Replace with your device name
-//        .build()
-//
-//    private val filters = listOf(deviceNameFilter)
-
-
     fun isBluetoothSupported(): Boolean = bluetoothAdapter != null
 
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled ?: false
@@ -114,15 +106,6 @@ class BLEManager(
         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ANDROID_12_PERMS else LEGACY_PERMS
         return perms.all { ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED }
     }
-//    {
-//        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-//            hasPermission(Manifest.permission.BLUETOOTH_SCAN) &&
-//                    hasPermission(Manifest.permission.BLUETOOTH_CONNECT)
-//        } else {
-//            hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-//        }
-//    }
-
     fun requestRelevantRuntimePermissions() {
         if (hasRequiredBluetoothPermissions()) return
 
@@ -205,15 +188,6 @@ class BLEManager(
         }
     }
 
-//    @SuppressLint("MissingPermission")
-//    fun connect(device: BluetoothDevice, callback: BluetoothGattCallback): BluetoothGatt? {
-//        if (!hasRequiredBluetoothPermissions()) return null
-//        // false = no autoConnect
-//        return device.connectGatt(activity, false, callback).also { gatt ->
-//            Log.i("BLEManager", "Connecting to ${device.address}")
-//        }
-//    }
-
     @SuppressLint("MissingPermission")
     fun stopScan(): Boolean {
         if (!isScanning) {
@@ -225,7 +199,5 @@ class BLEManager(
         Log.d("BLEManager", "BLE scan stopped.")
         return true
     }
-
-
 
 }

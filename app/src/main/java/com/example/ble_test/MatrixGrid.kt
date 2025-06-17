@@ -11,8 +11,11 @@ import androidx.compose.ui.unit.dp
 import com.example.ble_test.mapValueToColor
 
 @Composable
-fun MatrixGrid(heatmapData: Array<Int?>) {
+fun MatrixGrid(heatmapData: Array<Int?>,
+               modifier: Modifier = Modifier
+               ) {
     Column(
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {

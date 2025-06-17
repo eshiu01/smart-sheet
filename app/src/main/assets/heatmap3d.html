@@ -1,138 +1,69 @@
-<!--<!DOCTYPE html>-->
-<!--<html>-->
-<!--<head>-->
-<!--    <meta charset="utf-8"/>-->
-<!--    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>-->
-<!--    <style>-->
-<!--        /* Make the page, body and plot div truly fill the WebView: */-->
-<!--        html, body, #plot {-->
-<!--          margin: 0;         /* drop default margins */-->
-<!--          padding: 0;        /* drop default padding */-->
-<!--          width: 100%;       /* full width of container */-->
-<!--          height: 100%;      /* full height of container */-->
-<!--          overflow: hidden;  /* no scrollbars */-->
-<!--        }-->
-<!--    </style>-->
-<!--</head>-->
-<!--<body>-->
-<!--<div id="plot"></div>-->
-<!--<script>-->
-<!--    // your data injection here:-->
-<!--    var dataZ = __DATA_Z__;-->
-
-<!--    var trace = {-->
-<!--      z: dataZ,-->
-<!--      type: 'surface',-->
-<!--      colorscale: 'Jet',-->
-<!--      showscale: false      // we’re using the Compose legend instead-->
-<!--    };-->
-
-<!--    var layout = {-->
-<!--      scene: {-->
-<!--        xaxis:{title:'X'},-->
-<!--        yaxis:{title:'Y'},-->
-<!--        zaxis:{title:'∆×10⁶'}-->
-<!--      },-->
-<!--      margin: {-->
-<!--        l: 0, r: 0,   // remove left & right gutter-->
-<!--        t: 20, b: 20  // trim top & bottom gutters-->
-<!--      }-->
-<!--    };-->
-
-<!--    Plotly.newPlot('plot', [trace], layout, {-->
-<!--      responsive: true,-->
-<!--      displayModeBar: true  // you can also prune modeBarButtonsToRemove if you want fewer icons-->
-<!--    });-->
-<!--</script>-->
-<!--</body>-->
-<!--</html>-->
-
 <!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8"/>
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-    <style>
-        html, body {
-          margin: 0;
-          padding: 0;
-          width: 100%;
-          height: 100%;
-        }
-        /* absolutely position the plot div to fill its parent */
-        #plot {
-          position: absolute;
-          top: 0; left: 0; right: 0; bottom: 0;
-        }
-    </style>
-</head>
-<body>
-<div id="plot" style="width:100%;height:100%;"></div>
-<!--<script>-->
-<!--    // Placeholder: dataZ will be injected by Kotlin-->
-<!--    var dataZ = __DATA_Z__;-->
-<!--    var trace = {-->
-<!--      z: dataZ,-->
-<!--      type: 'surface',-->
-<!--      colorscale: 'Jet',-->
-<!--      showscale: false    // ← turn off Plotly’s colorbar-->
-<!--    };-->
-<!--&lt;!&ndash;    var layout = {&ndash;&gt;-->
-<!--&lt;!&ndash;        scene: {&ndash;&gt;-->
-<!--&lt;!&ndash;          xaxis:{title:'X'},&ndash;&gt;-->
-<!--&lt;!&ndash;          yaxis:{title:'Y'},&ndash;&gt;-->
-<!--&lt;!&ndash;          zaxis:{title:'∆×10⁶'}&ndash;&gt;-->
-<!--&lt;!&ndash;        },&ndash;&gt;-->
-<!--&lt;!&ndash;        margin: {&ndash;&gt;-->
-<!--&lt;!&ndash;          l: 0, r: 0,   // remove left & right gutter&ndash;&gt;-->
-<!--&lt;!&ndash;          t: 20, b: 20  // trim top & bottom gutters&ndash;&gt;-->
-<!--&lt;!&ndash;        }&ndash;&gt;-->
-<!--&lt;!&ndash;      };&ndash;&gt;-->
-<!--&lt;!&ndash;      Plotly.newPlot('plot', [trace], layout, {&ndash;&gt;-->
-<!--&lt;!&ndash;        responsive: true,&ndash;&gt;-->
-<!--&lt;!&ndash;        displayModeBar: true  // you can also prune modeBarButtonsToRemove if you want fewer icons&ndash;&gt;-->
-<!--&lt;!&ndash;      });&ndash;&gt;-->
-<!--    Plotly.newPlot('plot', [trace], {-->
-<!--      scene: {-->
-<!--        xaxis: {title:'X'},-->
-<!--        yaxis: {title:'Y'},-->
-<!--        zaxis: {title:'∆×10⁶'}-->
-<!--      },-->
-<!--      margin: {l:0,r:0,b:0,t:0}-->
-<!--    }, {responsive:true});-->
-<!--</script>-->
-<script>
-    var dataZ = __DATA_Z__;
-    var trace = {
-      z: dataZ,
-      type: 'surface',
-      colorscale: 'Jet',
-      showscale: false
-    };
+    <html>
+    <head>
+        <meta charset="utf-8"/>
+        <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+        <style>
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              height: 100%;
+            }
+            /* absolutely position the plot div to fill its parent */
+            #plot {
+              position: absolute;
+              top: 0; left: 0; right: 0; bottom: 0;
+            }
+        </style>
+    </head>
+    <body>
+    <div id="plot" style="width:100%;height:100%;"></div>
+    <script>
+        var dataZ = __DATA_Z__;
+        var trace = {
+          z: dataZ,
+          type: 'surface',
+          colorscale: [
+      [0.00, '#FFFFFF'],
+      [0.15, '#1FBCFF'],
+      [0.30, '#0074C9'],
+      [0.45, '#00E209'],
+      [0.60, '#FAD200'],
+      [0.75, '#FFA500'],
+      [0.90, '#FF0000'],
+      [1.00, '#790606'],
+    ],
+    cmin: 0,
+    cmax: 400,       // max mmHg
+          showscale: false
+        };
 
-    var layout = {
-      scene: {
-        xaxis: { title: 'X' },
-        yaxis: { title: 'Y' },
-        zaxis: {
-          title: '∆×10⁶',
-          range: [0, Math.max(...dataZ.flat())],  // force min=0, max=your peak
-          tick0: 0,                               // start ticks at 0
-          dtick: Math.max(...dataZ.flat()) / 4   // e.g. four ticks up to max
-        }
-      },
-      margin: {
-        l: 0,
-        r: 0,
-        t: 10,   // shrink top gutter (was 20–30 before)
-        b: 30    // keep bottom for your Compose legend
-      }
-    };
+        var layout = {
+          scene: {
+            xaxis: { title: 'X' },
+            yaxis: { title: 'Y' },
+            zaxis: {
+            autorange: false,
+              title: 'Pressure (mmHg)',
+              range: [0, 400],       // fix to your global max
+              tick0: 0,                               // start ticks at 0
+              dtick: 100,            // ticks every 100 mmHg
+            },
+            aspectmode: 'cube', // ← ensures 1:1:1 scaling on x:y:z
+          },
+          margin: {
+            l: 0,
+            r: 0,
+            t: 10,   // shrink top gutter (was 20–30 before)
+            b: 30    // keep bottom for your Compose legend
+          }
+        };
 
-    Plotly.newPlot('plot', [trace], layout, {
-      responsive: true,
-      displayModeBar: true
-    });
-</script>
-</body>
-</html>
+        Plotly.newPlot('plot', [trace], layout, {
+          responsive: true,
+          displayModeBar: true
+        });
+    </script>
+    </body>
+    </html>

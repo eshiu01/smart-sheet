@@ -64,7 +64,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import com.example.ble_test.ui.MainContent
 import com.example.ble_test.ui.MatrixGrid
-import com.example.ble_test.ui.Heatmap3DView
+import com.example.ble_test.ui.HeatmapSwitcher
 import com.example.ble_test.MainActivity.Companion.COLS
 import com.example.ble_test.MainActivity.Companion.ROWS
 
@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private var isSavingData           = false
 
     // You can toggle between BLE vs. CSV-mode. For now, set this true for CSV testing:
-    private var useCsvDeltaMode = false
+    private var useCsvDeltaMode = true
 
     // Use `state` to store the current CSV frame for Compose
     private var csvFrame by mutableStateOf<Array<Int?>>(Array(ROWS * COLS) { null })
@@ -310,16 +310,24 @@ class MainActivity : ComponentActivity() {
                                 if (useCsvDeltaMode) csvFrame else heatmapData
 
                             // ** CONDITIONAL RENDERING **
-                            if (is3DMode) {
-                                Heatmap3DView(data = frameToShow, modifier = Modifier.height(480.dp).fillMaxWidth())
-                            } else {
-                                Box(
-                                    modifier = Modifier.height(480.dp).fillMaxWidth(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    MatrixGrid(heatmapData = frameToShow)
-                                }
-                            }
+                            HeatmapSwitcher(
+                                data = frameToShow.toList(),
+                                is3D = is3DMode,
+                                modifier = Modifier
+                                    .height(480.dp)
+                                    .fillMaxWidth()
+                            )
+
+//                            if (is3DMode) {
+//                                Heatmap3DView(data = frameToShow, modifier = Modifier.height(480.dp).fillMaxWidth())
+//                            } else {
+//                                Box(
+//                                    modifier = Modifier.height(480.dp).fillMaxWidth(),
+//                                    contentAlignment = Alignment.Center
+//                                ) {
+//                                    MatrixGrid(heatmapData = frameToShow)
+//                                }
+//                            }
 
                             // ** Extra breathing room **
                             Spacer(Modifier.height(10.dp))
