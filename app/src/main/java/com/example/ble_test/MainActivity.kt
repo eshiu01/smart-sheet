@@ -58,8 +58,11 @@ import java.io.File
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import java.io.BufferedWriter
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import com.example.ble_test.ui.MainContent
@@ -111,6 +114,10 @@ class MainActivity : ComponentActivity() {
 
     // Use `state` to store the current CSV frame for Compose
     private var csvFrame by mutableStateOf<Array<Int?>>(Array(ROWS * COLS) { null })
+
+    // 1) Hold your alert text and a flag to show the dialog
+    private var showPressureDialog by mutableStateOf(false)
+    private var pressureDialogMessage by mutableStateOf("")
 
     private fun loadSlopeMap(context: Context): Array<FloatArray> {
         // Slopes measured at ten spot taxels; index = row*COLS + col
@@ -236,7 +243,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-
 //
 //        // c) Use the first kPa frame for initial display (if needed convert to Int?)
 //        csvFrame = csvPlaybackKpa.first().map { it.toInt() }.toTypedArray()
@@ -318,17 +324,6 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxWidth()
                             )
 
-//                            if (is3DMode) {
-//                                Heatmap3DView(data = frameToShow, modifier = Modifier.height(480.dp).fillMaxWidth())
-//                            } else {
-//                                Box(
-//                                    modifier = Modifier.height(480.dp).fillMaxWidth(),
-//                                    contentAlignment = Alignment.Center
-//                                ) {
-//                                    MatrixGrid(heatmapData = frameToShow)
-//                                }
-//                            }
-
                             // ** Extra breathing room **
                             Spacer(Modifier.height(10.dp))
 
@@ -349,6 +344,26 @@ class MainActivity : ComponentActivity() {
                             GradientLabels()
                         }
                     }
+
+                    if (this@MainActivity.showPressureDialog) {
+                        AlertDialog(
+                            onDismissRequest = { this@MainActivity.showPressureDialog = false },
+                            title            = { Text("Pressure Alert") },
+                            text             = { Text(this@MainActivity.pressureDialogMessage) },
+                            confirmButton    = {
+                                TextButton(onClick = {
+                                    this@MainActivity.showPressureDialog = false
+                                }) { Text("I’ve adjusted") }
+                            },
+                            dismissButton    = {
+                                TextButton(onClick = {
+                                    this@MainActivity.showPressureDialog = false
+                                }) { Text("Ignore") }
+                            }
+                        )
+                    }
+
+
                 }
             }
         }
@@ -369,6 +384,10 @@ class MainActivity : ComponentActivity() {
         // 2) Log it (you can drop the 'val w =' if you don't use the return value)
         Log.w("CSV-ALERT", msg)
 
+        pressureDialogMessage =
+            "We’ve detected sustained high pressure on your seat (≈${"%.1f".format(pressureKpa)} kPa for ${"%.1f".format(duration)} s)." +
+                    "\n\nWould you like to ignore this, or confirm you’ve adjusted your position?"
+        showPressureDialog = true
         // TODO: If UI highlighting is needed, store (row, col) in a State variable,
         //       and apply border or blinking effect in Compose for that cell
     }
@@ -1281,13 +1300,30 @@ class MainActivity : ComponentActivity() {
 
 //        checkAlerts(heatmapData)
         // convert the Int?[] heatmap into Float[] (kPa) for AlertManager:
-        val floatFrame: Array<Float> = updatedHeatmapData
-            .map { it?.toFloat() ?: 0f }
-            .toTypedArray()
+//        val floatFrame: Array<Float> = updatedHeatmapData
+//            .map { it?.toFloat() ?: 0f }
+//            .toTypedArray()
+//
+//        // now call the Float version of checkAlerts
+//        AlertManager.checkAlerts(floatFrame) { row, col, duration, pressureKpa ->
+//            triggerAlert(row, col, duration, pressureKpa)}
 
-        // now call the Float version of checkAlerts
-        AlertManager.checkAlerts(floatFrame) { row, col, duration, pressureKpa ->
-            triggerAlert(row, col, duration, pressureKpa)}
+        // 1) Recompute a real‐pressure frame:
+        val slopeMap = loadSlopeMap(this)   // your counts→mmHg map
+        val pressureFrame: Array<Float> = sensorData.indices.map { i ->
+            val b = baselineData[i]?.toFloat() ?: 0f
+            val s = sensorData[i]?.toFloat() ?: 0f
+            val delta = b - s
+            // to mmHg:
+            val mmHg = if (slopeMap[i / COLS][i % COLS] != 0f) delta / slopeMap[i / COLS][i % COLS] else 0f
+            // …or to kPa, if your thresholds expect kPa:
+            mmHg * 0.133322f
+        }.toTypedArray()
+
+// 2) Call the alert logic on REAL pressure values:
+        AlertManager.checkAlerts(pressureFrame) { row, col, duration, pressure ->
+            triggerAlert(row, col, duration, pressure)
+        }
 
     }
 

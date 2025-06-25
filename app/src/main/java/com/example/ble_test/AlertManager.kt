@@ -43,7 +43,8 @@ object AlertManager {
                 val thresh = pressureThreshold(tMin)
 
                 // 4) compare with the threshold
-                //TODO:calibrate frame[] to be kPa?
+                //TODO:calibrate frame[] to be kPa? add avg pressure= for .. sec?
+
                 if (P >= thresh) {
                     exceedTime[r][c] = tNew
                     Log.d("DEBUG", "Cell ($r,$c) accumulating: ${exceedTime[r][c]}")
