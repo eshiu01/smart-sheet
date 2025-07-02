@@ -76,4 +76,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.3.9")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation ("androidx.cardview:cardview:1.0.0")
+
+    // Core Compose UI
+    implementation("androidx.compose.ui:ui")
+// GPU-accelerated blur & other graphics APIs
+    implementation("androidx.compose.ui:ui-graphics-android")
+
+
 }

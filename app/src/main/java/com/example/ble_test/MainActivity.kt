@@ -2,7 +2,7 @@
 *  Author: Ruth Tau (37100518) @2024-08-16
 *  Supervisor: Justin Wyss
 */
-
+@file:OptIn(ExperimentalMaterial3Api::class)
 package com.example.ble_test
 
 import android.annotation.SuppressLint
@@ -59,10 +59,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import java.io.BufferedWriter
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import com.example.ble_test.ui.MainContent
@@ -70,6 +77,7 @@ import com.example.ble_test.ui.MatrixGrid
 import com.example.ble_test.ui.HeatmapSwitcher
 import com.example.ble_test.MainActivity.Companion.COLS
 import com.example.ble_test.MainActivity.Companion.ROWS
+import kotlin.math.roundToInt
 
 var isScanning by mutableStateOf(false)
 var connect_successful_flag by mutableStateOf(false)
@@ -77,7 +85,7 @@ var isCapturingBaseline by mutableStateOf(false)
 var isSavingData by mutableStateOf(false) // Track saving state
 var sensorData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
 var baselineData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
-var heatmapData by mutableStateOf(Array<Int?>(3200) { null })   //TODO do we need 3200?
+var heatmapData by mutableStateOf(Array<Int?>(ROWS * COLS) { null })   //TODO do we need 3200?
 
 @Suppress("DEPRECATION")
 @SuppressLint("MissingPermission")
@@ -92,6 +100,14 @@ class MainActivity : ComponentActivity() {
         const val SCALING_FACTOR_PPM = 1_000_000
 
     }
+
+    // Placeholder choices for now – later you’ll swap in your ML-recommended positions
+    private val positionOptions = listOf(
+        "Shift forward", "Lean left", "Tilt right", "Sit upright"
+    )
+    private var expanded by mutableStateOf(false)
+    private var selectedOption by mutableStateOf(positionOptions.first())
+
     // guarantee it will be initialized before use, and the variable is not nullable
     private lateinit var csvLogger: CsvLogger
     private lateinit var bleManager: BLEManager
@@ -254,8 +270,22 @@ class MainActivity : ComponentActivity() {
             while (useCsvDeltaMode) {
                 // zip display & alert frames by index
                 for ((displayFrame, alertFrame) in csvPlaybackFrames.zip(csvPlaybackKpa)) {
-                    // 3a) update the UI
-                    csvFrame = displayFrame
+                    // — 3a) update the UI
+                    csvFrame = displayFrame // displayFrame: raw ∆-counts
+
+                    // — 3b) blur the CSV frame too, so for smoothDsvFloats: length (1,600). Each entry is the weighted average of its local neighborhood, or 0 if nothing overlapped.
+                    val smoothCsvFloats = gaussianSmooth(
+                        displayFrame,     // Array<Int?> exactly matches your function
+                        COLS, ROWS,
+                        sigma = 1.0f
+                    )
+
+// — 3c) round back to Int?[] so your MatrixGrid never changes:
+                    csvFrame = smoothCsvFloats
+                        .map { it?.roundToInt() }
+                        .toTypedArray()
+                    Log.d("GAUSS", "csv raw[237]=${displayFrame[800]}, blur=${smoothCsvFloats[800]}")
+
 
                     // 3b) run alert logic on REAL kPa
                     AlertManager.checkAlerts(alertFrame) { row, col, duration, pressureKpa ->
@@ -275,12 +305,14 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize()
                 ) { innerPadding ->
+//                    BlurTest()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding),
                         contentAlignment = Alignment.TopCenter
                     ) {
+
                         val scrollState = rememberScrollState()
                         Column(
                             modifier = Modifier
@@ -343,22 +375,82 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(10.dp))
                             GradientLabels()
                         }
+
+//                        BlurTest()
                     }
 
-                    if (this@MainActivity.showPressureDialog) {
+//                    if (this@MainActivity.showPressureDialog) {
+//                        AlertDialog(
+//                            onDismissRequest = { this@MainActivity.showPressureDialog = false },
+//                            title            = { Text("Pressure Alert") },
+//                            text             = { Text(this@MainActivity.pressureDialogMessage) },
+//                            confirmButton    = {
+//                                TextButton(onClick = {
+//                                    this@MainActivity.showPressureDialog = false
+//                                }) { Text("I’ve adjusted") }
+//                            },
+//                            dismissButton    = {
+//                                TextButton(onClick = {
+//                                    this@MainActivity.showPressureDialog = false
+//                                }) { Text("Ignore") }
+//                            }
+//                        )
+//                    }
+
+                    if (showPressureDialog) {
                         AlertDialog(
-                            onDismissRequest = { this@MainActivity.showPressureDialog = false },
+                            onDismissRequest = { showPressureDialog = false },
                             title            = { Text("Pressure Alert") },
-                            text             = { Text(this@MainActivity.pressureDialogMessage) },
-                            confirmButton    = {
-                                TextButton(onClick = {
-                                    this@MainActivity.showPressureDialog = false
-                                }) { Text("I’ve adjusted") }
+                            text             = {
+                                Column {
+                                    Text(pressureDialogMessage)
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    ExposedDropdownMenuBox(
+                                        expanded = expanded,
+                                        onExpandedChange = { expanded = !expanded }
+                                    ) {
+                                        TextField(
+                                            value = selectedOption,
+                                            onValueChange = { /* no-op; read-only */ },
+                                            readOnly = true,
+                                            label = { Text("Suggested position") },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .menuAnchor() // required for Material3
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = expanded,
+                                            onDismissRequest = { expanded = false }
+                                        ) {
+                                            positionOptions.forEach { option ->
+                                                DropdownMenuItem(
+                                                    text = { Text(option) },
+                                                    onClick = {
+                                                        selectedOption = option
+                                                        expanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             },
-                            dismissButton    = {
+                            confirmButton = {
                                 TextButton(onClick = {
-                                    this@MainActivity.showPressureDialog = false
-                                }) { Text("Ignore") }
+                                    // TODO: send selectedOption to your ML backend or record it
+                                    showPressureDialog = false
+                                }) {
+                                    Text("I’ve adjusted")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showPressureDialog = false }) {
+                                    Text("Ignore")
+                                }
                             }
                         )
                     }
@@ -1281,13 +1373,16 @@ class MainActivity : ComponentActivity() {
 
     @Synchronized
     private fun updateHeatmapData() {
+        Log.e("GAUSS", "🔥 updateHeatmapData() ENTERED")
         // Create an array of nullable Ints to store the calculated heatmap data
-        val updatedHeatmapData = Array<Int?>(3200) { null } //TODO do we need 3200?
+        val updatedHeatmapData = Array<Int?>(ROWS * COLS) { null } //TODO do we need 3200?
 
         for (i in sensorData.indices) {
             val baselineValue = baselineData[i]?.toInt() ?: 0
             val sensorValue = sensorData[i]?.toInt() ?: 0
 
+            // updatedHeatmapData: each entry is
+            ////    the raw delta-from-baseline ×10⁶ (or null if no baseline)
             updatedHeatmapData[i] = if (baselineValue != 0) {
                 ((baselineValue - sensorValue) / baselineValue.toDouble() * SCALING_FACTOR_PPM).toInt()
             } else {
@@ -1295,18 +1390,20 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        heatmapData = updatedHeatmapData
+        // 1) Raw Int? values
+//        heatmapData = updatedHeatmapData
 
+        // 1) blur the raw Int?[] → Float?[] via your helper
+        val blurredFloats = gaussianSmooth(
+            updatedHeatmapData,    // Array<Int?>
+            COLS, ROWS,            // width, height
+            sigma = 1.0f           // tweak for more/less spread
+        )
 
-//        checkAlerts(heatmapData)
-        // convert the Int?[] heatmap into Float[] (kPa) for AlertManager:
-//        val floatFrame: Array<Float> = updatedHeatmapData
-//            .map { it?.toFloat() ?: 0f }
-//            .toTypedArray()
-//
-//        // now call the Float version of checkAlerts
-//        AlertManager.checkAlerts(floatFrame) { row, col, duration, pressureKpa ->
-//            triggerAlert(row, col, duration, pressureKpa)}
+// 2) round back to Int?[] for your existing grid UI
+        heatmapData = blurredFloats
+            .map { it?.roundToInt() }
+            .toTypedArray()
 
         // 1) Recompute a real‐pressure frame:
         val slopeMap = loadSlopeMap(this)   // your counts→mmHg map
