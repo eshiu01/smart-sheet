@@ -81,6 +81,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
 // GPU-accelerated blur & other graphics APIs
     implementation("androidx.compose.ui:ui-graphics-android")
-
+    implementation("androidx.navigation:navigation-compose:2.7.0")
 
 }

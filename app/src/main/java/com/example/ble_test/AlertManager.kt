@@ -5,7 +5,7 @@ import android.util.Log
 object AlertManager {
     private const val ROWS = 40
     private const val COLS = 40
-    private const val CSV_DT_SEC = 0.5f
+    private const val CSV_DT_SEC = 1.0f
     private const val ALERT_DURATION_SEC = 3f
 
     // Continuous exceedance time per grid cell (seconds)
@@ -43,7 +43,7 @@ object AlertManager {
                 val thresh = pressureThreshold(tMin)
 
                 // 4) compare with the threshold
-                //TODO:calibrate frame[] to be kPa? add avg pressure= for .. sec?
+                //TODO:calibrate frame[] to be kPa?(done) add avg pressure= for .. sec?
 
                 if (P >= thresh) {
                     exceedTime[r][c] = tNew

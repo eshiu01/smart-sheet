@@ -10,7 +10,7 @@ import kotlin.math.exp
      */
     fun pressureThreshold(tMin: Float): Float {
         val K = 23f            // scale (kPa)
-        val alpha = -0.15f     // slope (min⁻¹)
+        val alpha = 0.15f     // slope (min⁻¹)
         val t0 = 95f           // inflection (min)
         val C = 8f             // offset (kPa)
 

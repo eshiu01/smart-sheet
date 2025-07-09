@@ -26,12 +26,12 @@ fun MainContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "SmartSheet App V2",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 10.dp, top = 40.dp)
-        )
+//        Text(
+//            text = "SmartSheet App V2",
+//            fontSize = 18.sp,
+//            fontWeight = FontWeight.Bold,
+//            modifier = Modifier.padding(bottom = 10.dp, top = 40.dp)
+//        )
         Text(
             text = "Connection Status: $connectionStatus",
             fontSize = 14.sp,

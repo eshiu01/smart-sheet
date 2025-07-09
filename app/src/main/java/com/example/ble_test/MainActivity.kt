@@ -28,6 +28,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,18 +60,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import java.io.BufferedWriter
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.runtime.remember
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.rememberDatePickerState
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavController
+import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.delay
 import com.example.ble_test.ui.MainContent
 import com.example.ble_test.ui.MatrixGrid
@@ -78,6 +78,17 @@ import com.example.ble_test.ui.HeatmapSwitcher
 import com.example.ble_test.MainActivity.Companion.COLS
 import com.example.ble_test.MainActivity.Companion.ROWS
 import kotlin.math.roundToInt
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import java.time.LocalDate
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import com.example.ble_test.ui.PlaybackScreen
+import java.time.Instant
+import java.time.ZoneId
+
+
 
 var isScanning by mutableStateOf(false)
 var connect_successful_flag by mutableStateOf(false)
@@ -299,13 +310,69 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val historyVM: HistoryViewModel by viewModels()
+        historyVM.scanLogFolder(this)
+
         // 5) Set up the Compose UI, swapping MatrixGrid’s data based on useCsvDeltaMode
         setContent {
+            // 1) Create your NavController
+            val navController = rememberNavController()
+
+            // 2) Wrap everything in your app’s theme
             BLE_TESTTheme {
+                // 3) Swap your single-screen Scaffold for a NavHost
+                NavHost(
+                    navController = navController,
+                    startDestination = "main"
+                ) {
+                    // “main” shows your existing UI
+                    composable("main") {
+                        MainScreen(navController)
+                    }
+                    // “history” is the calendar + playback
+                    composable("history") {
+                        // ← here is where you pull in availableDates…
+                        val availableDates by historyVM
+                            .availableDates               // StateFlow<Set<LocalDate>>
+                            .collectAsState(initial = emptySet())
+
+                        HistoryScreen(
+                            availableDates = availableDates,
+                            onDateSelected = { date ->
+                                // e.g. load frames and navigate on selection
+                                historyVM.loadForDate(date, this@MainActivity)
+                                navController.navigate("playback")
+                            }
+                        )
+                    }
+
+                    composable("playback") { PlaybackScreen(historyVM) }
+
+                }
+            }
+        }
+    }
+
+
+    @Composable fun MainScreen(navController: NavController) {
                 Scaffold(
-                    modifier = Modifier.fillMaxSize()
+                    topBar = {
+                        CenterAlignedTopAppBar(
+                            title = {
+                                Text(
+                                    "SmartSheet App V2",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize   = 20.sp      // optional tweak
+                                )
+                            },
+                            actions = {
+                                TextButton(onClick = { navController.navigate("history") }) {
+                                    Text("History")
+                                }
+                            }
+                        )
+                    }
                 ) { innerPadding ->
-//                    BlurTest()
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -375,91 +442,109 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(10.dp))
                             GradientLabels()
                         }
-
-//                        BlurTest()
                     }
 
-//                    if (this@MainActivity.showPressureDialog) {
+
+//                    if (showPressureDialog) {
 //                        AlertDialog(
-//                            onDismissRequest = { this@MainActivity.showPressureDialog = false },
+//                            onDismissRequest = { showPressureDialog = false },
 //                            title            = { Text("Pressure Alert") },
-//                            text             = { Text(this@MainActivity.pressureDialogMessage) },
-//                            confirmButton    = {
-//                                TextButton(onClick = {
-//                                    this@MainActivity.showPressureDialog = false
-//                                }) { Text("I’ve adjusted") }
+//                            text             = {
+//                                Column {
+//                                    Text(pressureDialogMessage)
+//                                    Spacer(modifier = Modifier.height(16.dp))
+//
+//                                    ExposedDropdownMenuBox(
+//                                        expanded = expanded,
+//                                        onExpandedChange = { expanded = !expanded }
+//                                    ) {
+//                                        TextField(
+//                                            value = selectedOption,
+//                                            onValueChange = { /* no-op; read-only */ },
+//                                            readOnly = true,
+//                                            label = { Text("Suggested position") },
+//                                            trailingIcon = {
+//                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+//                                            },
+//                                            modifier = Modifier
+//                                                .fillMaxWidth()
+//                                                .menuAnchor() // required for Material3
+//                                        )
+//                                        ExposedDropdownMenu(
+//                                            expanded = expanded,
+//                                            onDismissRequest = { expanded = false }
+//                                        ) {
+//                                            positionOptions.forEach { option ->
+//                                                DropdownMenuItem(
+//                                                    text = { Text(option) },
+//                                                    onClick = {
+//                                                        selectedOption = option
+//                                                        expanded = false
+//                                                    }
+//                                                )
+//                                            }
+//                                        }
+//                                    }
+//                                }
 //                            },
-//                            dismissButton    = {
+//                            confirmButton = {
 //                                TextButton(onClick = {
-//                                    this@MainActivity.showPressureDialog = false
-//                                }) { Text("Ignore") }
+//                                    // TODO: send selectedOption to your ML backend or record it
+//                                    showPressureDialog = false
+//                                }) {
+//                                    Text("I’ve adjusted")
+//                                }
+//                            },
+//                            dismissButton = {
+//                                TextButton(onClick = { showPressureDialog = false }) {
+//                                    Text("Ignore")
+//                                }
 //                            }
 //                        )
 //                    }
 
-                    if (showPressureDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showPressureDialog = false },
-                            title            = { Text("Pressure Alert") },
-                            text             = {
-                                Column {
-                                    Text(pressureDialogMessage)
-                                    Spacer(modifier = Modifier.height(16.dp))
 
-                                    ExposedDropdownMenuBox(
-                                        expanded = expanded,
-                                        onExpandedChange = { expanded = !expanded }
-                                    ) {
-                                        TextField(
-                                            value = selectedOption,
-                                            onValueChange = { /* no-op; read-only */ },
-                                            readOnly = true,
-                                            label = { Text("Suggested position") },
-                                            trailingIcon = {
-                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .menuAnchor() // required for Material3
-                                        )
-                                        ExposedDropdownMenu(
-                                            expanded = expanded,
-                                            onDismissRequest = { expanded = false }
-                                        ) {
-                                            positionOptions.forEach { option ->
-                                                DropdownMenuItem(
-                                                    text = { Text(option) },
-                                                    onClick = {
-                                                        selectedOption = option
-                                                        expanded = false
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    // TODO: send selectedOption to your ML backend or record it
-                                    showPressureDialog = false
-                                }) {
-                                    Text("I’ve adjusted")
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showPressureDialog = false }) {
-                                    Text("Ignore")
-                                }
-                            }
-                        )
-                    }
+                }
+            }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun HistoryScreen(
+        availableDates: Set<LocalDate>,
+        onDateSelected: (LocalDate) -> Unit
+    ) {
+        // 1) Create the DatePicker state
+        val state = rememberDatePickerState()
 
+        // 2) Render the calendar picker
+        DatePicker(
+            state = state,
+            showModeToggle = false
+        )
+
+        // 3) Immediately follow with your LaunchedEffect to accept/reject
+        val ctx = LocalContext.current
+        LaunchedEffect(state.selectedDateMillis) {
+            state.selectedDateMillis?.let { ms ->
+                val chosen = Instant.ofEpochMilli(ms)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+                if (chosen in availableDates) {
+                    onDateSelected(chosen)
+                } else {
+                    Toast
+                        .makeText(ctx, "No data for $chosen", Toast.LENGTH_SHORT)
+                        .show()
+                    // if you want, clear the selection so user can pick again:
+                    // state.selectedDateMillis = null
                 }
             }
         }
     }
+
+
+
+
 
     /**
      * Simple alert trigger function: logs a warning and (optionally) updates UI state.
@@ -1362,8 +1447,8 @@ class MainActivity : ComponentActivity() {
         // Capture the baseline data if the flag is set
         if (isCapturingBaseline) {
             baselineData = sensorData.copyOf()
-            isCapturingBaseline =
-                false // Reset the flag after capturing the baseline
+            AlertManager.reset()
+            isCapturingBaseline = false // Reset the flag after capturing the baseline
         }
 
         // Calculate the delta values and update heatmapData
@@ -1426,7 +1511,10 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleSavingData() {
         isSavingData = !isSavingData
-        if (isSavingData) csvLogger.startLogging() else csvLogger.stopLogging()
+        if (isSavingData) {
+            AlertManager.reset()
+            csvLogger.startLogging()
+        } else csvLogger.stopLogging()
 
     }
     // OTHER STUFF PART
