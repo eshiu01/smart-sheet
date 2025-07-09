@@ -59,14 +59,19 @@ import java.io.File
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import java.io.BufferedWriter
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
@@ -87,7 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.ble_test.ui.PlaybackScreen
 import java.time.Instant
 import java.time.ZoneId
-
+import java.time.ZoneOffset
 
 
 var isScanning by mutableStateOf(false)
@@ -337,6 +342,7 @@ class MainActivity : ComponentActivity() {
                             .collectAsState(initial = emptySet())
 
                         HistoryScreen(
+                            navController      = navController,
                             availableDates = availableDates,
                             onDateSelected = { date ->
                                 // e.g. load frames and navigate on selection
@@ -506,42 +512,54 @@ class MainActivity : ComponentActivity() {
 
                 }
             }
-
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun HistoryScreen(
+        navController: NavController,
         availableDates: Set<LocalDate>,
         onDateSelected: (LocalDate) -> Unit
     ) {
-        // 1) Create the DatePicker state
         val state = rememberDatePickerState()
-
-        // 2) Render the calendar picker
-        DatePicker(
-            state = state,
-            showModeToggle = false
-        )
-
-        // 3) Immediately follow with your LaunchedEffect to accept/reject
         val ctx = LocalContext.current
-        LaunchedEffect(state.selectedDateMillis) {
-            state.selectedDateMillis?.let { ms ->
-                val chosen = Instant.ofEpochMilli(ms)
-                    .atZone(ZoneId.systemDefault())
-                    .toLocalDate()
-                if (chosen in availableDates) {
-                    onDateSelected(chosen)
-                } else {
-                    Toast
-                        .makeText(ctx, "No data for $chosen", Toast.LENGTH_SHORT)
-                        .show()
-                    // if you want, clear the selection so user can pick again:
-                    // state.selectedDateMillis = null
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("History") },
+                    navigationIcon = {
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                DatePicker(state = state, showModeToggle = false)
+
+                LaunchedEffect(state.selectedDateMillis) {
+                    state.selectedDateMillis?.let { ms ->
+                        // convert via UTC so you don't get shifted by your local offset
+                        val chosen = Instant.ofEpochMilli(ms)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+
+                        if (chosen in availableDates) {
+                            onDateSelected(chosen)
+                        } else {
+                            Toast
+                                .makeText(ctx, "No data for $chosen", Toast.LENGTH_SHORT)
+                                .show()
+                        }
+                    }
                 }
             }
         }
     }
-
 
 
 
