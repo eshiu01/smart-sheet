@@ -66,11 +66,14 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import java.io.BufferedWriter
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.lifecycle.lifecycleScope
@@ -93,6 +96,10 @@ import com.example.ble_test.ui.PlaybackScreen
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import com.google.firebase.ktx.Firebase
+import com.google.firebase.storage.ktx.storage
+
+
 
 
 var isScanning by mutableStateOf(false)
@@ -228,12 +235,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Only in debug/emulator builds:
+        Firebase.storage.useEmulator("10.0.2.2", 9199)
+
         // ✅ Initialize logger
         csvLogger = CsvLogger(this)
         bleManager = BLEManager(
             activity = this,
             bluetoothEnablingResult = bluetoothEnablingResult
         )
+
+        // ✅ Start logging immediately (or whenever BLE is ready)
+        isSavingData = true
+        csvLogger.startLogging()
 
         // 1) Load all rows from the CSV
         val reader = HeatmapCsvReader(this)
@@ -279,6 +293,11 @@ class MainActivity : ComponentActivity() {
 //        // c) Use the first kPa frame for initial display (if needed convert to Int?)
 //        csvFrame = csvPlaybackKpa.first().map { it.toInt() }.toTypedArray()
 
+
+        // 1) Before entering playback, start your logger
+        if (useCsvDeltaMode) {
+            csvLogger.startLogging()
+        }
         // ----------------------------------------------------------------------------
         // 3) In your playback loop, switch from csvPlaybackFrames to csvPlaybackKpa
         // ----------------------------------------------------------------------------
@@ -288,6 +307,11 @@ class MainActivity : ComponentActivity() {
                 for ((displayFrame, alertFrame) in csvPlaybackFrames.zip(csvPlaybackKpa)) {
                     // — 3a) update the UI
                     csvFrame = displayFrame // displayFrame: raw ∆-counts
+
+                    // 2) Write this frame into the CSV
+                    //    Convert Int? → UInt? so it matches CsvLogger signature
+                    val uFrame: Array<UInt?> = displayFrame.map { it?.toUInt() }.toTypedArray()
+                    csvLogger.logSensorData(uFrame)
 
                     // — 3b) blur the CSV frame too, so for smoothDsvFloats: length (1,600). Each entry is the weighted average of its local neighborhood, or 0 if nothing overlapped.
                     val smoothCsvFloats = gaussianSmooth(
@@ -312,6 +336,8 @@ class MainActivity : ComponentActivity() {
                     delay((CSV_DT_SEC * 1000).toLong())
                     if (!useCsvDeltaMode) break
                 }
+                // 3) When the loop ends (or you toggle out of CSV-mode), stop—and upload!
+                csvLogger.stopLogging()
             }
         }
 
@@ -638,6 +664,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // ✅ Stop logging cleanly
+        if (isSavingData) {
+            csvLogger.stopLogging()
+            isSavingData = false
+        }
         Log.d("BLE", "Disconnecting from all BLE devices...")
         val bluetoothGatt: BluetoothGatt? = null
         bluetoothGatt?.close()

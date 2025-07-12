@@ -47,8 +47,15 @@ class CsvLogger(private val context: Context) {
 
     fun stopLogging() {
         try {
+            // 1. close the file’s writer
             bufferedWriter?.close()
+            // 2. mark that we no longer have a file open
             isFileOpen = false
+            // 3. if we have a current csvFile (non-null), kick off upload
+            csvFile?.let { CloudStorageHelper.uploadCsv(it,
+                onSuccess = { /* maybe delete locally */ },
+                onFailure = { e -> Log.e("CsvLogger", "Upload failed: ${e}") }
+            ) }
         } catch (e: IOException) {
             Log.e("CsvLogger", "Error closing file: ${e.message}")
         }

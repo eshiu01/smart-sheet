@@ -2,6 +2,9 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.jetbrains.kotlin.android)
     //kotlin("android.extensions")
+    //ADDED July12 for firebase
+//    id("com.android.application")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -83,4 +86,24 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics-android")
     implementation("androidx.navigation:navigation-compose:2.7.0")
 
+    //ADDED July12 for firebase
+    // Import the Firebase BoM
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+
+    // TODO: Add the dependencies for Firebase products you want to use
+    // When using the BoM, don't specify versions in Firebase dependencies
+//    implementation("com.google.firebase:firebase-analytics")
+    // 2) Declare the Firebase libraries you use **without versions**
+    implementation("com.google.firebase:firebase-storage-ktx") {
+        // these two lines drop the Analytics transitive deps
+        exclude(group = "com.google.android.gms",
+            module = "play-services-measurement-api")
+        exclude(group = "com.google.android.gms",
+            module = "play-services-measurement-impl")
+    }
+
+    // Add the dependencies for any other desired Firebase products
+    // https://firebase.google.com/docs/android/setup#available-libraries
+    // 3) WorkManager for background uploads
+    implementation("androidx.work:work-runtime-ktx:2.8.1")
 }

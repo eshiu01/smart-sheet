@@ -18,6 +18,11 @@
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+
+    <!-- ADDED JULY 12 for firebase-->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
 
     <!-- Bluetooth Hardware Features -->
 <!--    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true"/>-->
