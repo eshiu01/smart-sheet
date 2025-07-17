@@ -436,31 +436,41 @@ class MainActivity : ComponentActivity() {
                             )
                             Spacer(modifier = Modifier.size(10.dp))
 
-                            // ** NEW: 2D / 3D toggle row **
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("2D", fontSize = 12.sp)
-                                Switch(
-                                    checked = is3DMode,
-                                    onCheckedChange = { is3DMode = it },
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                )
-                                Text("3D", fontSize = 12.sp)
-                            }
-
-                            Spacer(modifier = Modifier.size(10.dp))
-
-                            // — Swap between live BLE vs. CSV-delta —
-                            val frameToShow: Array<Int?> =
-                                if (useCsvDeltaMode) csvFrame else heatmapData
-
-                            // ** CONDITIONAL RENDERING **
-                            HeatmapSwitcher(
-                                data = frameToShow.toList(),
-                                is3D = is3DMode,
-                                modifier = Modifier
+//                            // ** NEW: 2D / 3D toggle row **
+//                            Row(verticalAlignment = Alignment.CenterVertically) {
+//                                Text("2D", fontSize = 12.sp)
+//                                Switch(
+//                                    checked = is3DMode,
+//                                    onCheckedChange = { is3DMode = it },
+//                                    modifier = Modifier.padding(horizontal = 8.dp)
+//                                )
+//                                Text("3D", fontSize = 12.sp)
+//                            }
+//
+//                            Spacer(modifier = Modifier.size(10.dp))
+//
+//                            // — Swap between live BLE vs. CSV-delta —
+//                            val frameToShow: Array<Int?> =
+//                                if (useCsvDeltaMode) csvFrame else heatmapData
+//
+//                            // ** CONDITIONAL RENDERING **
+//                            HeatmapSwitcher(
+//                                data = frameToShow.toList(),
+//                                is3D = is3DMode,
+//                                modifier = Modifier
+//                                    .height(480.dp)
+//                                    .fillMaxWidth()
+//                            )
+                            HeatmapView(
+                                frameData     = if (useCsvDeltaMode) csvFrame else heatmapData,
+                                rows          = ROWS,
+                                cols          = COLS,
+                                modifier      = Modifier
                                     .height(480.dp)
-                                    .fillMaxWidth()
+                                    .fillMaxWidth(),
+                                initialMode3D = is3DMode
                             )
+
 
                             // ** Extra breathing room **
                             Spacer(Modifier.height(10.dp))
