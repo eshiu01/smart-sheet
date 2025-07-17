@@ -379,7 +379,7 @@ class MainActivity : ComponentActivity() {
                             availableDates = availableDates,
                             onDateSelected = { date ->
                                 // e.g. load frames and navigate on selection
-                                historyVM.loadForDate(date, this@MainActivity)
+                                historyVM.loadCloudForDate(date, this@MainActivity)
                                 navController.navigate("playback")
                             }
                         )
@@ -484,63 +484,63 @@ class MainActivity : ComponentActivity() {
                     }
 
 
-//                    if (showPressureDialog) {
-//                        AlertDialog(
-//                            onDismissRequest = { showPressureDialog = false },
-//                            title            = { Text("Pressure Alert") },
-//                            text             = {
-//                                Column {
-//                                    Text(pressureDialogMessage)
-//                                    Spacer(modifier = Modifier.height(16.dp))
-//
-//                                    ExposedDropdownMenuBox(
-//                                        expanded = expanded,
-//                                        onExpandedChange = { expanded = !expanded }
-//                                    ) {
-//                                        TextField(
-//                                            value = selectedOption,
-//                                            onValueChange = { /* no-op; read-only */ },
-//                                            readOnly = true,
-//                                            label = { Text("Suggested position") },
-//                                            trailingIcon = {
-//                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-//                                            },
-//                                            modifier = Modifier
-//                                                .fillMaxWidth()
-//                                                .menuAnchor() // required for Material3
-//                                        )
-//                                        ExposedDropdownMenu(
-//                                            expanded = expanded,
-//                                            onDismissRequest = { expanded = false }
-//                                        ) {
-//                                            positionOptions.forEach { option ->
-//                                                DropdownMenuItem(
-//                                                    text = { Text(option) },
-//                                                    onClick = {
-//                                                        selectedOption = option
-//                                                        expanded = false
-//                                                    }
-//                                                )
-//                                            }
-//                                        }
-//                                    }
-//                                }
-//                            },
-//                            confirmButton = {
-//                                TextButton(onClick = {
-//                                    // TODO: send selectedOption to your ML backend or record it
-//                                    showPressureDialog = false
-//                                }) {
-//                                    Text("I’ve adjusted")
-//                                }
-//                            },
-//                            dismissButton = {
-//                                TextButton(onClick = { showPressureDialog = false }) {
-//                                    Text("Ignore")
-//                                }
-//                            }
-//                        )
-//                    }
+                    if (showPressureDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showPressureDialog = false },
+                            title            = { Text("Pressure Alert") },
+                            text             = {
+                                Column {
+                                    Text(pressureDialogMessage)
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    ExposedDropdownMenuBox(
+                                        expanded = expanded,
+                                        onExpandedChange = { expanded = !expanded }
+                                    ) {
+                                        TextField(
+                                            value = selectedOption,
+                                            onValueChange = { /* no-op; read-only */ },
+                                            readOnly = true,
+                                            label = { Text("Suggested position") },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .menuAnchor() // required for Material3
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = expanded,
+                                            onDismissRequest = { expanded = false }
+                                        ) {
+                                            positionOptions.forEach { option ->
+                                                DropdownMenuItem(
+                                                    text = { Text(option) },
+                                                    onClick = {
+                                                        selectedOption = option
+                                                        expanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    // TODO: send selectedOption to your ML backend or record it
+                                    showPressureDialog = false
+                                }) {
+                                    Text("I’ve adjusted")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showPressureDialog = false }) {
+                                    Text("Ignore")
+                                }
+                            }
+                        )
+                    }
 
 
                 }

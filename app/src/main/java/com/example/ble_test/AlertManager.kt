@@ -39,22 +39,29 @@ object AlertManager {
                 val tNew = exceedTime[r][c] + CSV_DT_SEC
                 val tMin = tNew / 60f
 
+
                 // 3) Compute the safe pressure threshold for the current time
-                val thresh = pressureThreshold(tMin)
+                val safeP = pressureThreshold(tMin)
 
                 // 4) compare with the threshold
                 //TODO:calibrate frame[] to be kPa?(done) add avg pressure= for .. sec?
 
-                if (P >= thresh) {
+                if (P >= safeP) {
                     exceedTime[r][c] = tNew
                     Log.d("DEBUG", "Cell ($r,$c) accumulating: ${exceedTime[r][c]}")
                 } else {
                     exceedTime[r][c] = 0f
                     alerted[r][c] = false
+                    continue
                 }
 
+                // compute how long we *should* wait at this pressure
+                val injSec = timeToInjurySec(P)
                 // 5) If pressure has exceeded threshold long enough and not yet alerted, trigger
-                if (exceedTime[r][c] >= ALERT_DURATION_SEC && !alerted[r][c]) {
+                if (injSec != null &&
+                    exceedTime[r][c] >= injSec &&
+                    !alerted[r][c]
+                ) {
                     onAlert(r, c, exceedTime[r][c], P)
                     alerted[r][c] = true
                 }

@@ -1,5 +1,6 @@
 package com.example.ble_test.ui
 
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,6 +40,7 @@ fun HeatmapSwitcher(
 
     // 2) Whenever `data` changes, rebuild & reload the HTML
     LaunchedEffect(data) {
+        Log.d("HeatmapSwitcher", "Loading HTML for ${data.size} cells")
         // build jsonZ exactly as you did before (or with your mmHg conversion)
         val slope = 129.5
         val zMmHg = data.chunked(40)

@@ -16,6 +16,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import com.google.firebase.ktx.Firebase
 import com.google.firebase.storage.ktx.storage
+import kotlinx.coroutines.tasks.await
+import java.io.File
 
 class HistoryViewModel : ViewModel() {
     // --- 1) Available dates scanned from Downloads ---
@@ -76,35 +78,55 @@ class HistoryViewModel : ViewModel() {
     /**
      * Load *all* data rows (multi-frame) from each CSV file of the given date.
      */
-    fun loadForDate(date: LocalDate, context: Context) {
+    fun loadCloudForDate(date: LocalDate, context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
-            val downloads = Environment
-                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val files = downloads.listFiles { f ->
-                f.name.startsWith(date.format(DateTimeFormatter.BASIC_ISO_DATE))
-            }?.sorted() ?: emptyList()
+            val prefix = date.format(DateTimeFormatter.BASIC_ISO_DATE)  // “20250717”
+            val storageRef = Firebase.storage.reference.child("sensor_uploads")
 
-            val csvReader = HeatmapCsvReader(context)
-            // Flatten: each data row across all files becomes one frame
-            val loadedFrames = files.flatMap { file ->
-                val rows: List<List<Int>> = csvReader.loadSampleHeatmapDataFromFile(file)
-                val baseline = rows.firstOrNull() ?: return@flatMap emptyList()
-                rows.drop(1).map { row ->
-                    Array(ROWS * COLS) { idx ->
-                        val b = baseline.getOrNull(idx) ?: 0
-                        val s = row.getOrNull(idx) ?: 0
-                        if (b != 0) (((b - s).toDouble() / b) * SCALING_FACTOR_PPM).toInt() else null
+            // 1) list only the files for our date
+            val listResult = storageRef.listAll().await()  // you can use .await() from ktx coroutines
+            Log.d("HistoryVM", "listAll found ${listResult.items.size} total items")
+
+            val refsForDate = listResult.items
+                .filter { it.name.startsWith("sensorData_$prefix") }
+                .sortedBy { it.name }
+            Log.d("HistoryVM", "after filter, ${refsForDate.size} files for $date")
+
+
+            val reader = HeatmapCsvReader(context)
+            val allFrames = mutableListOf<Array<Int?>>()
+            val allTimestamps = mutableListOf<String>()
+
+            for (fileRef in refsForDate) {
+                Log.d("HistoryVM", "→ downloading ${fileRef.name}")
+                // 2) download each CSV into a temp file
+                val tmp = File(context.cacheDir, fileRef.name)
+                fileRef.getFile(tmp).await()
+
+                // 3) read and transform
+                val rows = reader.loadSampleHeatmapDataFromFile(tmp)
+                Log.d("HistoryVM", "${fileRef.name} has ${rows.size} rows (1 baseline + ${rows.size - 1} frames)")
+
+                val baseline = rows.firstOrNull() ?: continue
+                rows.drop(1).forEach { row ->
+                    val frame = Array(ROWS*COLS) { i ->
+                        val b = baseline.getOrNull(i) ?: 0
+                        val s = row.getOrNull(i) ?: 0
+                        if (b != 0) (((b - s).toDouble()/b) * SCALING_FACTOR_PPM).toInt() else null
                     }
+                    allFrames += frame
+                    allTimestamps += fileRef.name
                 }
+                tmp.delete()
             }
 
-            _frames.value = loadedFrames
-            _timestamps.value = files.flatMap { file ->
-                // Repeat filename for each frame from that file
-                List(csvReader.loadSampleHeatmapDataFromFile(file).size - 1) { file.name }
-            }
+            Log.d("HistoryVM", "parsed total ${allFrames.size} frames")
+            // 4) publish into your flows
+            _frames.value = allFrames
+            _timestamps.value = allTimestamps
         }
     }
+
 }
 
 //package com.example.ble_test
