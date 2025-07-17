@@ -2,6 +2,7 @@ package com.example.ble_test
 
 import android.content.Context
 import android.os.Environment
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ble_test.MainActivity.Companion.COLS
@@ -13,29 +14,57 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import com.google.firebase.ktx.Firebase
+import com.google.firebase.storage.ktx.storage
 
 class HistoryViewModel : ViewModel() {
     // --- 1) Available dates scanned from Downloads ---
     private val _availableDates = MutableStateFlow<Set<LocalDate>>(emptySet())
     val availableDates: StateFlow<Set<LocalDate>> = _availableDates
 
-    fun scanLogFolder(context: Context) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val downloads = Environment
-                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val dates = downloads.listFiles { f ->
-                f.name.startsWith("sensorData_") && f.extension == "csv"
-            }!!.mapNotNull { file ->
-                file.name
-                    .drop("sensorData_".length)
-                    .take(8)
-                    .runCatching {
-                        LocalDate.parse(this, DateTimeFormatter.BASIC_ISO_DATE)
-                    }.getOrNull()
-            }.toSet()
-            _availableDates.value = dates
-        }
+    fun scanCloudFolder() {
+        // 1) Reference your “sensor_uploads” folder in Firebase Storage
+        val storageRef = Firebase.storage.reference.child("sensor_uploads")
+
+        // 2) Asynchronously list all files under that folder
+        storageRef.listAll()
+            .addOnSuccessListener { listResult ->
+                // 3) Parse yyyyMMdd out of filenames like "sensorData_20250717_142530.csv"
+                val dates = listResult.items
+                    .mapNotNull { ref ->
+                        ref.name
+                            .removePrefix("sensorData_")
+                            .take(8)
+                            .runCatching {
+                                LocalDate.parse(this, DateTimeFormatter.BASIC_ISO_DATE)
+                            }.getOrNull()
+                    }
+                    .toSet()
+
+                // 4) Publish to your StateFlow
+                _availableDates.value = dates
+            }
+            .addOnFailureListener { e ->
+                Log.e("HistoryViewModel", "Cloud scan failed", e)
+            }
     }
+//    fun scanLogFolder(context: Context) {
+//        viewModelScope.launch(Dispatchers.IO) {
+//            val downloads = Environment
+//                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+//            val dates = downloads.listFiles { f ->
+//                f.name.startsWith("sensorData_") && f.extension == "csv"
+//            }!!.mapNotNull { file ->
+//                file.name
+//                    .drop("sensorData_".length)
+//                    .take(8)
+//                    .runCatching {
+//                        LocalDate.parse(this, DateTimeFormatter.BASIC_ISO_DATE)
+//                    }.getOrNull()
+//            }.toSet()
+//            _availableDates.value = dates
+//        }
+//    }
 
     // --- 2) Frames + timestamps for playback ---
     private val _frames = MutableStateFlow<List<Array<Int?>>>(emptyList())

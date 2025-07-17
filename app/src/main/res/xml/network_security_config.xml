@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow cleartext for the emulator host -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.0.2.2</domain>
+    </domain-config>
+
+    <!-- Fallback: if you ever need all cleartext on debug builds -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

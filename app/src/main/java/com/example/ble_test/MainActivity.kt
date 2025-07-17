@@ -105,7 +105,6 @@ import com.google.firebase.storage.ktx.storage
 var isScanning by mutableStateOf(false)
 var connect_successful_flag by mutableStateOf(false)
 var isCapturingBaseline by mutableStateOf(false)
-var isSavingData by mutableStateOf(false) // Track saving state
 var sensorData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
 var baselineData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
 var heatmapData by mutableStateOf(Array<Int?>(ROWS * COLS) { null })   //TODO do we need 3200?
@@ -146,7 +145,7 @@ class MainActivity : ComponentActivity() {
 
     // --- 1) Keep your existing states for BLE:
     private var connect_successful_flag = false
-    private var isSavingData           = false
+    private var isSavingData by mutableStateOf(false)
 
     // You can toggle between BLE vs. CSV-mode. For now, set this true for CSV testing:
     private var useCsvDeltaMode = true
@@ -245,9 +244,14 @@ class MainActivity : ComponentActivity() {
             bluetoothEnablingResult = bluetoothEnablingResult
         )
 
-        // ✅ Start logging immediately (or whenever BLE is ready)
-        isSavingData = true
-        csvLogger.startLogging()
+//        // ✅ Start logging immediately (or whenever BLE is ready)
+//        isSavingData = true
+//        csvLogger.startLogging()
+        // Only start once, if we're in CSV playback mode:
+        if (useCsvDeltaMode) {
+            isSavingData = true
+            csvLogger.startLogging()
+        }
 
         // 1) Load all rows from the CSV
         val reader = HeatmapCsvReader(this)
@@ -295,9 +299,9 @@ class MainActivity : ComponentActivity() {
 
 
         // 1) Before entering playback, start your logger
-        if (useCsvDeltaMode) {
-            csvLogger.startLogging()
-        }
+//        if (useCsvDeltaMode) {
+//            csvLogger.startLogging()
+//        }
         // ----------------------------------------------------------------------------
         // 3) In your playback loop, switch from csvPlaybackFrames to csvPlaybackKpa
         // ----------------------------------------------------------------------------
@@ -334,15 +338,18 @@ class MainActivity : ComponentActivity() {
 
                     // 3c) wait before next frame
                     delay((CSV_DT_SEC * 1000).toLong())
-                    if (!useCsvDeltaMode) break
                 }
-                // 3) When the loop ends (or you toggle out of CSV-mode), stop—and upload!
-                csvLogger.stopLogging()
+                // At the end, stop (and upload) exactly once:
+                if (useCsvDeltaMode) {
+                    csvLogger.stopLogging()
+                    isSavingData = false
+                    break
+                }
             }
         }
 
         val historyVM: HistoryViewModel by viewModels()
-        historyVM.scanLogFolder(this)
+        historyVM.scanCloudFolder()
 
         // 5) Set up the Compose UI, swapping MatrixGrid’s data based on useCsvDeltaMode
         setContent {
@@ -1607,38 +1614,38 @@ class MainActivity : ComponentActivity() {
 
 }
 
-@Preview(showBackground = true)
-@Composable
-fun MainContentPreview() {
-    BLE_TESTTheme {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(top = 30.dp)
-            ) {
-                MainContent(
-                    connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected",
-                    isCollectingData = isSavingData,
-                    onConnectClick = {/* any functin here */ },
-                    onToggleDataCollection = { /* Handle data collection toggle */ },
-                    onResetClick = { /* Handle reset click */ }
-                )
-                Spacer(modifier = Modifier.size(30.dp)) // Add space between buttons and matrix
-                MatrixGrid(heatmapData = heatmapData)
-                Spacer(modifier = Modifier.size(2.dp)) //space between pressure and matrix
-                Text(
-                    text = "Pressure (mmHg)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 10.dp, top = 10.dp)
-                )
-                GradientBar()
-                Spacer(modifier = Modifier.size(5.dp))
-                GradientLabels()
-            }
-        }
-    }
-}
+//@Preview(showBackground = true)
+//@Composable
+//fun MainContentPreview() {
+//    BLE_TESTTheme {
+//        Box(
+//            modifier = Modifier.fillMaxSize(),
+//            contentAlignment = Alignment.TopCenter
+//        ) {
+//            Column(
+//                horizontalAlignment = Alignment.CenterHorizontally,
+//                modifier = Modifier.padding(top = 30.dp)
+//            ) {
+//                MainContent(
+//                    connectionStatus = if (connect_successful_flag) "Connected" else "Disconnected",
+//                    isCollectingData = false,
+//                    onConnectClick = {/* any functin here */ },
+//                    onToggleDataCollection = { /* Handle data collection toggle */ },
+//                    onResetClick = { /* Handle reset click */ }
+//                )
+//                Spacer(modifier = Modifier.size(30.dp)) // Add space between buttons and matrix
+//                MatrixGrid(heatmapData = heatmapData)
+//                Spacer(modifier = Modifier.size(2.dp)) //space between pressure and matrix
+//                Text(
+//                    text = "Pressure (mmHg)",
+//                    fontSize = 12.sp,
+//                    fontWeight = FontWeight.Bold,
+//                    modifier = Modifier.padding(bottom = 10.dp, top = 10.dp)
+//                )
+//                GradientBar()
+//                Spacer(modifier = Modifier.size(5.dp))
+//                GradientLabels()
+//            }
+//        }
+//    }
+//}
