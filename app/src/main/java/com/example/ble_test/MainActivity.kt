@@ -436,31 +436,6 @@ class MainActivity : ComponentActivity() {
                             )
                             Spacer(modifier = Modifier.size(10.dp))
 
-//                            // ** NEW: 2D / 3D toggle row **
-//                            Row(verticalAlignment = Alignment.CenterVertically) {
-//                                Text("2D", fontSize = 12.sp)
-//                                Switch(
-//                                    checked = is3DMode,
-//                                    onCheckedChange = { is3DMode = it },
-//                                    modifier = Modifier.padding(horizontal = 8.dp)
-//                                )
-//                                Text("3D", fontSize = 12.sp)
-//                            }
-//
-//                            Spacer(modifier = Modifier.size(10.dp))
-//
-//                            // — Swap between live BLE vs. CSV-delta —
-//                            val frameToShow: Array<Int?> =
-//                                if (useCsvDeltaMode) csvFrame else heatmapData
-//
-//                            // ** CONDITIONAL RENDERING **
-//                            HeatmapSwitcher(
-//                                data = frameToShow.toList(),
-//                                is3D = is3DMode,
-//                                modifier = Modifier
-//                                    .height(480.dp)
-//                                    .fillMaxWidth()
-//                            )
                             HeatmapView(
                                 frameData     = if (useCsvDeltaMode) csvFrame else heatmapData,
                                 rows          = ROWS,
@@ -1526,36 +1501,22 @@ class MainActivity : ComponentActivity() {
     private fun updateHeatmapData() {
         Log.e("GAUSS", "🔥 updateHeatmapData() ENTERED")
         // Create an array of nullable Ints to store the calculated heatmap data
-        val updatedHeatmapData = Array<Int?>(ROWS * COLS) { null } //TODO do we need 3200?
+        // 1) Convert your two UInt?[] arrays into List<Int>
+        val rawCounts: List<Int> = sensorData.map { it?.toInt() ?: 0 }
+        val baselineCounts: List<Int> = baselineData.map { it?.toInt() ?: 0 }
 
-        for (i in sensorData.indices) {
-            val baselineValue = baselineData[i]?.toInt() ?: 0
-            val sensorValue = sensorData[i]?.toInt() ?: 0
-
-            // updatedHeatmapData: each entry is
-            ////    the raw delta-from-baseline ×10⁶ (or null if no baseline)
-            updatedHeatmapData[i] = if (baselineValue != 0) {
-                ((baselineValue - sensorValue) / baselineValue.toDouble() * SCALING_FACTOR_PPM).toInt()
-            } else {
-                null
-            }
-        }
-
-        // 1) Raw Int? values
-//        heatmapData = updatedHeatmapData
-
-        // 1) blur the raw Int?[] → Float?[] via your helper
-        val blurredFloats = gaussianSmooth(
-            updatedHeatmapData,    // Array<Int?>
-            COLS, ROWS,            // width, height
-            sigma = 1.0f           // tweak for more/less spread
+        // 2) Compute %‑deltas and gaussian‑smooth them
+        val deltas = HeatmapDataHelper.computeDeltas(
+            raw      = rawCounts,
+            baseline = baselineCounts,
+            scale    = SCALING_FACTOR_PPM.toFloat()
         )
-
-// 2) round back to Int?[] for your existing grid UI
-        heatmapData = blurredFloats
-            .map { it?.roundToInt() }
-            .toTypedArray()
-
+        heatmapData = HeatmapDataHelper.smooth(
+            deltas = deltas,
+            rows   = ROWS,
+            cols   = COLS,
+            sigma  = 1f
+        )
         // 1) Recompute a real‐pressure frame:
         val slopeMap = loadSlopeMap(this)   // your counts→mmHg map
         val pressureFrame: Array<Float> = sensorData.indices.map { i ->

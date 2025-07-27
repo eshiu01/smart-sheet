@@ -50,23 +50,6 @@ class HistoryViewModel : ViewModel() {
                 Log.e("HistoryViewModel", "Cloud scan failed", e)
             }
     }
-//    fun scanLogFolder(context: Context) {
-//        viewModelScope.launch(Dispatchers.IO) {
-//            val downloads = Environment
-//                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-//            val dates = downloads.listFiles { f ->
-//                f.name.startsWith("sensorData_") && f.extension == "csv"
-//            }!!.mapNotNull { file ->
-//                file.name
-//                    .drop("sensorData_".length)
-//                    .take(8)
-//                    .runCatching {
-//                        LocalDate.parse(this, DateTimeFormatter.BASIC_ISO_DATE)
-//                    }.getOrNull()
-//            }.toSet()
-//            _availableDates.value = dates
-//        }
-//    }
 
     // --- 2) Frames + timestamps for playback ---
     private val _frames = MutableStateFlow<List<Array<Int?>>>(emptyList())
@@ -108,13 +91,39 @@ class HistoryViewModel : ViewModel() {
                 Log.d("HistoryVM", "${fileRef.name} has ${rows.size} rows (1 baseline + ${rows.size - 1} frames)")
 
                 val baseline = rows.firstOrNull() ?: continue
-                rows.drop(1).forEach { row ->
-                    val frame = Array(ROWS*COLS) { i ->
-                        val b = baseline.getOrNull(i) ?: 0
-                        val s = row.getOrNull(i) ?: 0
-                        if (b != 0) (((b - s).toDouble()/b) * SCALING_FACTOR_PPM).toInt() else null
+//                rows.drop(1).forEach { row ->
+                rows.drop(1).forEachIndexed { frameIndex, row ->
+                    if (frameIndex == 0) {
+                        Log.d("PlaybackDebug",
+                            "B[0..5]=${baseline.take(6)}  R[0..5]=${row.take(6)}  scale=$SCALING_FACTOR_PPM.toFloat()")
                     }
-                    allFrames += frame
+                    // 1) Compute normalized deltas (Int?[]) using our shared helper
+                    val deltas = HeatmapDataHelper.computeDeltas(
+                        raw      = row,
+                        baseline = baseline,
+                        scale    = SCALING_FACTOR_PPM.toFloat()
+                    )
+
+                    // 2) Apply Gaussian smoothing so playback matches live view
+                    val smoothFrame = HeatmapDataHelper.smooth(
+                        deltas = deltas,
+                        rows   = ROWS,
+                        cols   = COLS,
+                        sigma  = 1f
+                    )
+
+                    val values = smoothFrame.filterNotNull()
+                    Log.d(
+                        "PlaybackFrame",
+                        "frame $frameIndex: min=${values.minOrNull()} max=${values.maxOrNull()}"
+                    )
+                    Log.d(
+                        "PlaybackFrame",
+                        "frame $frameIndex: nonNull=${smoothFrame.count { it != null }}"
+                                        )
+
+
+                    allFrames     += smoothFrame
                     allTimestamps += fileRef.name
                 }
                 tmp.delete()
@@ -128,80 +137,3 @@ class HistoryViewModel : ViewModel() {
     }
 
 }
-
-//package com.example.ble_test
-//
-//import android.content.Context
-//import android.os.Environment
-//import androidx.lifecycle.ViewModel
-//import androidx.lifecycle.viewModelScope
-//import com.example.ble_test.MainActivity.Companion.COLS
-//import com.example.ble_test.MainActivity.Companion.ROWS
-//import com.example.ble_test.MainActivity.Companion.SCALING_FACTOR_PPM
-//import kotlinx.coroutines.Dispatchers
-//import kotlinx.coroutines.flow.MutableStateFlow
-//import kotlinx.coroutines.flow.StateFlow
-//import kotlinx.coroutines.launch
-//import java.time.LocalDate
-//import java.time.format.DateTimeFormatter
-//
-//class HistoryViewModel : ViewModel() {
-//    private val _availableDates = MutableStateFlow<Set<LocalDate>>(emptySet())
-//    val availableDates: StateFlow<Set<LocalDate>> = _availableDates
-//
-//    fun scanLogFolder(context: Context) {
-//        viewModelScope.launch(Dispatchers.IO) {
-//            val downloads = Environment
-//                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-//            val dates = downloads.listFiles { f ->
-//                f.name.startsWith("sensorData_") && f.extension=="csv"
-//            }!!.mapNotNull { file ->
-//                // parse “sensorData_yyyyMMdd_HHmmss.csv”
-//                file.name.drop("sensorData_".length).take(8).runCatching {
-//                    LocalDate.parse(this, DateTimeFormatter.BASIC_ISO_DATE)
-//                }.getOrNull()
-//            }.toSet()
-//            _availableDates.value = dates
-//        }
-//    }
-//
-//    // --- 2) Frames + timestamps for the selected date
-//    private val _frames = MutableStateFlow<List<Array<Int?>>>(emptyList())
-//    val frames: StateFlow<List<Array<Int?>>> = _frames
-//
-//    private val _timestamps = MutableStateFlow<List<String>>(emptyList())
-//    val timestamps: StateFlow<List<String>> = _timestamps
-//
-//    /**
-//     * Load all the CSV files for a given date (yyyyMMdd)
-//     * into a list of heatmap-frames, plus a list of their filenames.
-//     */
-//    fun loadForDate(date: LocalDate, context: Context) {
-//        viewModelScope.launch(Dispatchers.IO) {
-//            val downloads = Environment
-//                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-//            val files = downloads.listFiles { f ->
-//                f.name.startsWith(date.format(DateTimeFormatter.BASIC_ISO_DATE))
-//            }?.sorted() ?: emptyList()
-//
-//            val csvReader = HeatmapCsvReader(context)
-//            // for each file, parse into your Array<Int?> frame
-//            val loadedFrames = files.map { file ->
-//                val rows: List<List<Int>> = csvReader.loadSampleHeatmapDataFromFile(file)
-//                // Drop the baseline row, then map each List<Int> to your Array<Int?>:
-//                rows.drop(1).map { row ->
-//                    Array(ROWS * COLS) { idx ->
-//                        val b = rows.first().getOrNull(idx) ?: 0
-//                        val s = row.getOrNull(idx) ?: 0
-//                        if (b != 0) (((b - s).toDouble() / b) * SCALING_FACTOR_PPM).toInt() else null
-//                    }
-//                }.first() // or accumulate all frames if you want multi-frame playback
-//            }
-//
-//            _frames.value = loadedFrames
-//            _timestamps.value = files.map { it.name }
-//        }
-//    }
-//}
-//
-//

@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,7 +11,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ble_test.HeatmapView
 import com.example.ble_test.HistoryViewModel
+import com.example.ble_test.MainActivity.Companion.COLS
+import com.example.ble_test.MainActivity.Companion.ROWS
+
+
+@Composable
+fun PlaybackControls(
+    current: Int,
+    total:   Int,
+    isPlaying: Boolean,
+    onPlayPause: () -> Unit,
+    onSeek: (Int) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+    ) {
+        IconButton(onClick = onPlayPause) {
+            Text(if (isPlaying) "⏸" else "▶️")
+        }
+        Slider(
+            value        = current.toFloat(),
+            onValueChange= { onSeek(it.toInt()) },
+            valueRange   = 0f..(maxOf(0, total - 1)).toFloat(),
+            modifier     = Modifier.weight(1f)
+        )
+        Text(
+            text = "${current + 1} / $total",
+            modifier = Modifier.padding(start = 8.dp)
+        )
+    }
+}
+
 
 @Composable
 fun PlaybackScreen(
@@ -35,70 +69,66 @@ fun PlaybackScreen(
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        // 0) 2D / 3D Toggle
+        // 1) Play/Pause + Slider + Frame count
+        PlaybackControls(
+            current     = currentFrame,
+            total       = frames.size,
+            isPlaying   = isPlaying,
+            onPlayPause = { isPlaying = !isPlaying },
+            onSeek      = { currentFrame = it }
+        )
+
+        // 2) Speed buttons
         Row(
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("2D")
-            Switch(
-                checked = is3D,
-                onCheckedChange = { is3D = it },
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            Text("3D")
+            IconButton(onClick = { speed = (speed / 2f).coerceAtLeast(0.25f) }) {
+                Text("½×")
+            }
+            Spacer(Modifier.width(24.dp))
+            IconButton(onClick = { speed *= 2f }) {
+                Text("2×")
+            }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // 1) Slider
-        Slider(
-            value = currentFrame.toFloat(),
-            onValueChange = { currentFrame = it.toInt() },
-            valueRange = 0f..frames.lastIndex.coerceAtLeast(0).toFloat(),
-            modifier = Modifier.fillMaxWidth()
+        // 3) Timestamp
+        Text(
+            text = timestamps.getOrNull(currentFrame) ?: "",
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         )
 
         Spacer(Modifier.height(8.dp))
 
-        // 2) Play/Pause + speed
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            IconButton(onClick = { isPlaying = !isPlaying }) {
-                Text(if (isPlaying) "⏸" else "▶️")
-            }
-            Row {
-                IconButton(onClick = { speed = (speed / 2f).coerceAtLeast(0.25f) }) { Text("½×") }
-                IconButton(onClick = { speed *= 2f }) { Text("2×") }
+        // 4) Debug log (optional)
+        LaunchedEffect(currentFrame) {
+            frames.getOrNull(currentFrame)?.let { data ->
+                val nonNull = data.count { it != null }
+                val sample  = data.take(5)
+                Log.d("PlaybackData", "Frame $currentFrame: nonNull=$nonNull, sample=$sample")
             }
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        // 3) Timestamp
-        Text(text = timestamps.getOrNull(currentFrame) ?: "")
-
         Spacer(Modifier.height(8.dp))
 
+        // 5) The shared HeatmapView
+        val frameArray: Array<Int?> =
+            frames.getOrNull(currentFrame)
+            // correctly typed fallback if null:
+                ?: arrayOfNulls<Int?>(ROWS * COLS)
 
-        // 1) Pull the frame data into a local val
-        val frameData = frames.getOrNull(currentFrame)?.toList() ?: emptyList()
-
-// 2) Log it so you can see in Logcat what’s arriving here
-        Log.d("Playback", "Frame #$currentFrame has ${frameData.size} cells (is3D=$is3D)")
-        val currentData = frames.getOrNull(currentFrame)?.toList() ?: emptyList()
-        val nonNullCount = currentData.count { it != null }
-        val sampleValues = currentData.take(5)
-        Log.d("PlaybackData", "Frame $currentFrame: nonNull=$nonNullCount, sample=$sampleValues")
-
-
-        // 4) Your heatmap display
-        HeatmapSwitcher(
-            data = frames.getOrNull(currentFrame)?.toList() ?: emptyList(),
-            is3D = is3D,
-            modifier = Modifier
+        // 5) Shared heatmap view
+        HeatmapView(
+//            frameData     = frameArray,
+            frameData = frames.getOrNull(currentFrame) ?: Array(ROWS * COLS) { null },
+            rows          = ROWS,
+            cols          = COLS,
+            modifier      = Modifier
                 .height(360.dp)
-                .fillMaxWidth()
+                .fillMaxWidth(),
+            initialMode3D = is3D
         )
     }
 }

@@ -49,7 +49,7 @@ class HeatmapCsvReader(private val context: Context) {
         // if you do, call reader.readLine() once to skip it.
         file.bufferedReader().use { reader ->
             // Optional: skip the first line if it's a header
-            // reader.readLine()
+             reader.readLine()
             reader.lineSequence().forEach { line ->
                 val tokens = line.split(",")
                 if (tokens.size < 1602) return@forEach
