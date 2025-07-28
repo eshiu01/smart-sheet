@@ -259,67 +259,48 @@ class MainActivity : ComponentActivity() {
         //ADDING NEW FOR LIVE CSV DATA
         val baselineRow = sampleRows.first()
 
-        // 2) Treat the remaining rows as playback frames
-        val csvPlaybackFrames: List<Array<Int?>> = sampleRows
-            .drop(1)                                       // drop the baseline
-            .map { sensorRow ->
-                // Each row becomes a frame represented by an Array<Int?>
-                // Each i corresponds to a specific cell in the 40×40 mat (row = i / COLS, col = i % COLS).
-                Array(ROWS * COLS) { i ->
-                    val b = baselineRow.getOrNull(i) ?: 0
-                    val s = sensorRow.getOrNull(i) ?: 0
-                    if (b != 0) (((b - s).toDouble() / b) * SCALING_FACTOR_PPM).toInt() else null
-                }
-            }
-        csvFrame = csvPlaybackFrames.first()  // Display the first frame by default, one frame represent 1 full sensor map snapshot
-
-        // ----------------------------------------------------------------------------
-        // 2) Insert calibration & kPa conversion here
-        // ----------------------------------------------------------------------------
-        // a) Load the per-cell slope map (counts per mmHg)
+        // 2) Load slope map for conversion from raw delta to mmHg
         val slopeMap = loadSlopeMap(this)
-        // b) Convert each subsequent CSV row into an Array<Float> of kPa values
-        val csvPlaybackKpa: List<Array<Float>> = sampleRows
-            .drop(1)
-            .map { sensorRow ->
-                Array(ROWS * COLS) { idx ->
-                    val b = baselineRow[idx].toFloat()
-                    val s = sensorRow[idx].toFloat()
-                    val delta = b - s
-                    val r = idx / COLS
-                    val c = idx % COLS
-                    val pressMmHg = delta / slopeMap[r][c] //TODO is it devide by slope?
-                    pressMmHg * 0.133322f  // convert mmHg → kPa
-                }
+
+// 3) Convert remaining rows to mmHg (for display) and kPa (for alerts)
+        val csvPlaybackMmHg: List<Array<Float>> = sampleRows.drop(1).map { sensorRow ->
+            Array(ROWS * COLS) { idx ->
+                val b = baselineRow[idx].toFloat()
+                val s = sensorRow[idx].toFloat()
+                val delta = b - s
+                val r = idx / COLS
+                val c = idx % COLS
+                if (slopeMap[r][c] != 0f) delta / slopeMap[r][c] else 0f // mmHg
             }
+        }
 
-//
-//        // c) Use the first kPa frame for initial display (if needed convert to Int?)
-//        csvFrame = csvPlaybackKpa.first().map { it.toInt() }.toTypedArray()
+        val csvPlaybackKpa: List<Array<Float>> = csvPlaybackMmHg.map { frame ->
+            frame.map { it * 0.133322f }.toTypedArray() // mmHg → kPa
+        }
 
-
-        // 1) Before entering playback, start your logger
-//        if (useCsvDeltaMode) {
-//            csvLogger.startLogging()
-//        }
         // ----------------------------------------------------------------------------
         // 3) In your playback loop, switch from csvPlaybackFrames to csvPlaybackKpa
         // ----------------------------------------------------------------------------
         lifecycleScope.launchWhenStarted {
             while (useCsvDeltaMode) {
                 // zip display & alert frames by index
-                for ((displayFrame, alertFrame) in csvPlaybackFrames.zip(csvPlaybackKpa)) {
+                for ((frameMmHg, frameKpa) in csvPlaybackMmHg.zip(csvPlaybackKpa)) {
                     // — 3a) update the UI
-                    csvFrame = displayFrame // displayFrame: raw ∆-counts
+                    csvFrame = frameMmHg.map { it.toInt() }.toTypedArray()
 
                     // 2) Write this frame into the CSV
                     //    Convert Int? → UInt? so it matches CsvLogger signature
-                    val uFrame: Array<UInt?> = displayFrame.map { it?.toUInt() }.toTypedArray()
+                    val uFrame: Array<UInt?> = frameMmHg.map { it?.toUInt() }.toTypedArray()
                     csvLogger.logSensorData(uFrame)
+
+                    // 3) Alert using true kPa
+                    AlertManager.checkAlerts(frameKpa) { row, col, duration, pressureKpa ->
+                        triggerAlert(row, col, duration, pressureKpa)
+                    }
 
                     // — 3b) blur the CSV frame too, so for smoothDsvFloats: length (1,600). Each entry is the weighted average of its local neighborhood, or 0 if nothing overlapped.
                     val smoothCsvFloats = gaussianSmooth(
-                        displayFrame,     // Array<Int?> exactly matches your function
+                        csvFrame,     // Array<Int?> exactly matches your function
                         COLS, ROWS,
                         sigma = 1.0f
                     )
@@ -328,13 +309,8 @@ class MainActivity : ComponentActivity() {
                     csvFrame = smoothCsvFloats
                         .map { it?.roundToInt() }
                         .toTypedArray()
-                    Log.d("GAUSS", "csv raw[237]=${displayFrame[800]}, blur=${smoothCsvFloats[800]}")
+                    Log.d("GAUSS", "csv raw[237]=${csvFrame[800]}, blur=${smoothCsvFloats[800]}")
 
-
-                    // 3b) run alert logic on REAL kPa
-                    AlertManager.checkAlerts(alertFrame) { row, col, duration, pressureKpa ->
-                        triggerAlert(row, col, duration, pressureKpa)
-                    }
 
                     // 3c) wait before next frame
                     delay((CSV_DT_SEC * 1000).toLong())
@@ -452,10 +428,11 @@ class MainActivity : ComponentActivity() {
 
                             // pick a slightly different caption depending on mode
                             val legendText = if (is3DMode) {
-                                "Surface height (∆-from-baseline × 10⁶)"
+                                "Surface height (mmHg)"
                             } else {
-                                "Pressure (∆-from-baseline × 10⁶)"
+                                "Pressure (mmHg)"
                             }
+
                             Text(
                                 text = legendText,
                                 fontSize = 10.sp,
@@ -1499,42 +1476,69 @@ class MainActivity : ComponentActivity() {
 
     @Synchronized
     private fun updateHeatmapData() {
-        Log.e("GAUSS", "🔥 updateHeatmapData() ENTERED")
-        // Create an array of nullable Ints to store the calculated heatmap data
-        // 1) Convert your two UInt?[] arrays into List<Int>
-        val rawCounts: List<Int> = sensorData.map { it?.toInt() ?: 0 }
-        val baselineCounts: List<Int> = baselineData.map { it?.toInt() ?: 0 }
+        Log.d("GAUSS", "updateHeatmapData() started")
 
-        // 2) Compute %‑deltas and gaussian‑smooth them
-        val deltas = HeatmapDataHelper.computeDeltas(
-            raw      = rawCounts,
-            baseline = baselineCounts,
-            scale    = SCALING_FACTOR_PPM.toFloat()
-        )
-        heatmapData = HeatmapDataHelper.smooth(
-            deltas = deltas,
-            rows   = ROWS,
-            cols   = COLS,
-            sigma  = 1f
-        )
-        // 1) Recompute a real‐pressure frame:
-        val slopeMap = loadSlopeMap(this)   // your counts→mmHg map
-        val pressureFrame: Array<Float> = sensorData.indices.map { i ->
+        val slopeMap = loadSlopeMap(this)
+
+        // --- 1) Compute mmHg and kPa arrays ---
+        val pressureMmHg = Array(ROWS * COLS) { i ->
             val b = baselineData[i]?.toFloat() ?: 0f
             val s = sensorData[i]?.toFloat() ?: 0f
             val delta = b - s
-            // to mmHg:
-            val mmHg = if (slopeMap[i / COLS][i % COLS] != 0f) delta / slopeMap[i / COLS][i % COLS] else 0f
-            // …or to kPa, if your thresholds expect kPa:
-            mmHg * 0.133322f
-        }.toTypedArray()
-
-// 2) Call the alert logic on REAL pressure values:
-        AlertManager.checkAlerts(pressureFrame) { row, col, duration, pressure ->
-            triggerAlert(row, col, duration, pressure)
+            val slope = slopeMap[i / COLS][i % COLS]
+            if (slope != 0f) delta / slope else 0f // mmHg
         }
 
+        val pressureKpa = Array(ROWS * COLS) { i ->
+            pressureMmHg[i] * 0.133322f // mmHg → kPa
+        }
+
+        // --- 2) Update heatmap for display (in mmHg) ---
+        heatmapData = pressureMmHg.map { it.toInt() }.toTypedArray()
+
+        // --- 3) Check alerts (in kPa) ---
+        AlertManager.checkAlerts(pressureKpa) { row, col, duration, pressure ->
+            triggerAlert(row, col, duration, pressure)
+        }
     }
+
+//    private fun updateHeatmapData() {
+//        Log.e("GAUSS", "🔥 updateHeatmapData() ENTERED")
+//        // Create an array of nullable Ints to store the calculated heatmap data
+//        // 1) Convert your two UInt?[] arrays into List<Int>
+//        val rawCounts: List<Int> = sensorData.map { it?.toInt() ?: 0 }
+//        val baselineCounts: List<Int> = baselineData.map { it?.toInt() ?: 0 }
+//
+//        // 2) Compute %‑deltas and gaussian‑smooth them
+//        val deltas = HeatmapDataHelper.computeDeltas(
+//            raw      = rawCounts,
+//            baseline = baselineCounts,
+//            scale    = SCALING_FACTOR_PPM.toFloat()
+//        )
+//        heatmapData = HeatmapDataHelper.smooth(
+//            deltas = deltas,
+//            rows   = ROWS,
+//            cols   = COLS,
+//            sigma  = 1f
+//        )
+//        // 1) Recompute a real‐pressure frame:
+//        val slopeMap = loadSlopeMap(this)   // your counts→mmHg map
+//        val pressureFrame: Array<Float> = sensorData.indices.map { i ->
+//            val b = baselineData[i]?.toFloat() ?: 0f
+//            val s = sensorData[i]?.toFloat() ?: 0f
+//            val delta = b - s
+//            // to mmHg:
+//            val mmHg = if (slopeMap[i / COLS][i % COLS] != 0f) delta / slopeMap[i / COLS][i % COLS] else 0f
+//            // …or to kPa, if your thresholds expect kPa:
+//            mmHg * 0.133322f
+//        }.toTypedArray()
+//
+//// 2) Call the alert logic on REAL pressure values:
+//        AlertManager.checkAlerts(pressureFrame) { row, col, duration, pressure ->
+//            triggerAlert(row, col, duration, pressure)
+//        }
+//
+//    }
 
     private fun toggleSavingData() {
         isSavingData = !isSavingData

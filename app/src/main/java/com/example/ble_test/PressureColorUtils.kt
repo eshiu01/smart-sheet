@@ -37,56 +37,74 @@ import androidx.compose.ui.unit.sp
         return Color(r, g, b, a)
     }
 
-    fun mapValueToColor(value: Int?): Color {
-        if (value == null) return Color.White
+//    fun mapValueToColor(value: Int?): Color {
+//        if (value == null) return Color.White
+//
+//        // Define range boundaries, using relative change in sensor value
+//        // value = int[(sensorData- BaselineData)/ BaselineData *10e6]
+//        val slope = 129.5
+//        val maxp = 400 //mmHg
+//
+//        val whiteStart =  (slope*maxp*0.03).toInt() //~below 3% 1554
+//        val lightBlueStart = (slope*maxp*0.15).toInt()
+//        val blueStart = (slope*maxp*0.3).toInt()
+//        val greenStart = (slope*maxp*0.45).toInt()
+//        val yellowStart = (slope*maxp*0.6).toInt()
+//        val orangeStart = (slope*maxp*0.75).toInt()
+//        val redStart = (slope*maxp*0.9).toInt()
+//        val darkRedStart = (slope*maxp*1.0).toInt()
+//
+//        return when {
+//            value < whiteStart -> white
+//            value in whiteStart until lightBlueStart -> {
+//                val fraction = (value - whiteStart) / (lightBlueStart - whiteStart).toFloat()
+//                interpolateColor(white, lightBlue, fraction)
+//            }
+//            value in lightBlueStart until blueStart -> {
+//                val fraction = (value - lightBlueStart) / (blueStart - lightBlueStart).toFloat()
+//                interpolateColor(lightBlue, blue, fraction)
+//            }
+//            value in blueStart until greenStart -> {
+//                val fraction = (value - blueStart) / (greenStart - blueStart).toFloat()
+//                interpolateColor(blue, green, fraction)
+//            }
+//            value in greenStart until yellowStart -> {
+//                val fraction = (value - greenStart) / (yellowStart - greenStart).toFloat()
+//                interpolateColor(green, yellow, fraction)
+//            }
+//            value in yellowStart until orangeStart -> {
+//                val fraction = (value - yellowStart) / (orangeStart - yellowStart).toFloat()
+//                interpolateColor(yellow, orange, fraction)
+//            }
+//            value in orangeStart until redStart -> {
+//                val fraction = (value - orangeStart) / (redStart - orangeStart).toFloat()
+//                interpolateColor(orange, red, fraction)
+//            }
+//            value in redStart until darkRedStart -> {
+//                val fraction = (value - redStart) / (darkRedStart - redStart).toFloat()
+//                interpolateColor(red, darkRed, fraction)
+//            }
+//            else -> darkRed
+//        }
+//    }
+fun mapValueToColor(value: Int?): Color {
+    if (value == null) return Color.White
 
-        // Define range boundaries, using relative change in sensor value
-        // value = int[(sensorData- BaselineData)/ BaselineData *10e6]
-        val slope = 129.5
-        val maxp = 400 //mmHg
+    // Pressure in mmHg
+    val mmHg = value.coerceIn(0, 100)
 
-        val whiteStart =  (slope*maxp*0.03).toInt() //~below 3% 1554
-        val lightBlueStart = (slope*maxp*0.15).toInt()
-        val blueStart = (slope*maxp*0.3).toInt()
-        val greenStart = (slope*maxp*0.45).toInt()
-        val yellowStart = (slope*maxp*0.6).toInt()
-        val orangeStart = (slope*maxp*0.75).toInt()
-        val redStart = (slope*maxp*0.9).toInt()
-        val darkRedStart = (slope*maxp*1.0).toInt()
-
-        return when {
-            value < whiteStart -> white
-            value in whiteStart until lightBlueStart -> {
-                val fraction = (value - whiteStart) / (lightBlueStart - whiteStart).toFloat()
-                interpolateColor(white, lightBlue, fraction)
-            }
-            value in lightBlueStart until blueStart -> {
-                val fraction = (value - lightBlueStart) / (blueStart - lightBlueStart).toFloat()
-                interpolateColor(lightBlue, blue, fraction)
-            }
-            value in blueStart until greenStart -> {
-                val fraction = (value - blueStart) / (greenStart - blueStart).toFloat()
-                interpolateColor(blue, green, fraction)
-            }
-            value in greenStart until yellowStart -> {
-                val fraction = (value - greenStart) / (yellowStart - greenStart).toFloat()
-                interpolateColor(green, yellow, fraction)
-            }
-            value in yellowStart until orangeStart -> {
-                val fraction = (value - yellowStart) / (orangeStart - yellowStart).toFloat()
-                interpolateColor(yellow, orange, fraction)
-            }
-            value in orangeStart until redStart -> {
-                val fraction = (value - orangeStart) / (redStart - orangeStart).toFloat()
-                interpolateColor(orange, red, fraction)
-            }
-            value in redStart until darkRedStart -> {
-                val fraction = (value - redStart) / (darkRedStart - redStart).toFloat()
-                interpolateColor(red, darkRed, fraction)
-            }
-            else -> darkRed
-        }
+    return when (mmHg) {
+        in 0..5 -> interpolateColor(white, lightBlue, mmHg / 5f)
+        in 6..15 -> interpolateColor(lightBlue, blue, (mmHg - 5) / 10f)
+        in 16..25 -> interpolateColor(blue, green, (mmHg - 15) / 10f)
+        in 26..40 -> interpolateColor(green, yellow, (mmHg - 25) / 15f)
+        in 41..60 -> interpolateColor(yellow, orange, (mmHg - 40) / 20f)
+        in 61..80 -> interpolateColor(orange, red, (mmHg - 60) / 20f)
+        in 81..100 -> interpolateColor(red, darkRed, (mmHg - 80) / 20f)
+        else -> darkRed
     }
+}
+
 
 
     @Composable
@@ -124,10 +142,17 @@ import androidx.compose.ui.unit.sp
                 .padding(horizontal = 15.dp), //left and right padding
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = "0", fontSize = 10.sp)
-            Text(text = "100", fontSize = 10.sp)
-            Text(text = "200", fontSize = 10.sp)
-            Text(text = "300", fontSize = 10.sp)
-            Text(text = "400+", fontSize = 10.sp)
+            Text("0", fontSize = 10.sp)
+            Text("20", fontSize = 10.sp)
+            Text("40", fontSize = 10.sp)
+            Text("60", fontSize = 10.sp)
+            Text("80", fontSize = 10.sp)
+            Text("100+", fontSize = 10.sp)
+
+//            Text(text = "0", fontSize = 10.sp)
+//            Text(text = "100", fontSize = 10.sp)
+//            Text(text = "200", fontSize = 10.sp)
+//            Text(text = "300", fontSize = 10.sp)
+//            Text(text = "400+", fontSize = 10.sp)
         }
     }

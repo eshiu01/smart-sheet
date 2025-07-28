@@ -125,10 +125,21 @@ fun HeatmapSwitcher(
                 try {
                     val slope = 129.5
                     val chunkedData = if (data.size == 1600) data.chunked(40) else List(40) { List(40) { 0.0 } }
+                    val maxVal = data.maxOfOrNull { it ?: 0 } ?: 0
+                    Log.d("HeatmapSwitcher", "💡 Max raw input: $maxVal")
+
+                    Log.d("HeatmapSwitcher", "🔥 Raw input sample: ${data.take(10)}")
+
+                    val autoSlope = if (maxVal > 1000) slope else 1.0
+
                     val zMmHg = chunkedData
-                        .map { JSONArray(it.map { ppm -> (ppm ?: 0).toDouble() / slope }) }
+                        .map { JSONArray(it.map { ppm -> (ppm ?: 0).toDouble() / autoSlope }) }
                         .let { JSONArray(it) }
                         .toString()
+//                    val zMmHg = chunkedData
+//                        .map { JSONArray(it.map { ppm -> (ppm ?: 0).toDouble() / slope }) }
+//                        .let { JSONArray(it) }
+//                        .toString()
 
                     val html = context.assets
                         .open("heatmap3d.html")

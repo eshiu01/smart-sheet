@@ -21,6 +21,9 @@
     <div id="plot" style="width:100%;height:100%;"></div>
     <script>
         var dataZ = __DATA_Z__;
+        console.log("🔍 dataZ sample:", dataZ?.[0]?.[0]);
+alert("🔍 Sample z[0][0]: " + (dataZ?.[0]?.[0] ?? "undefined"));
+
         var trace = {
           z: dataZ,
           type: 'surface',
@@ -35,7 +38,7 @@
       [1.00, '#790606'],
     ],
     cmin: 0,
-    cmax: 400,       // max mmHg
+    cmax: 100,       // max mmHg
           showscale: false
         };
 
@@ -46,7 +49,7 @@
             zaxis: {
             autorange: false,
               title: 'Pressure (mmHg)',
-              range: [0, 400],       // fix to your global max
+              range: [0, 100],       // fix to your global max
               tick0: 0,                               // start ticks at 0
               dtick: 100,            // ticks every 100 mmHg
             },

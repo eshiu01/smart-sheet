@@ -15,6 +15,8 @@ import com.example.ble_test.HeatmapView
 import com.example.ble_test.HistoryViewModel
 import com.example.ble_test.MainActivity.Companion.COLS
 import com.example.ble_test.MainActivity.Companion.ROWS
+import com.example.ble_test.GradientBar
+import com.example.ble_test.GradientLabels
 
 
 @Composable
@@ -130,5 +132,11 @@ fun PlaybackScreen(
                 .fillMaxWidth(),
             initialMode3D = is3D
         )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        GradientBar()
+        Spacer(Modifier.height(10.dp))
+        GradientLabels()
+
     }
 }
