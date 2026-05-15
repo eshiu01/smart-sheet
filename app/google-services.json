@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "244000408980",
+    "project_id": "smart-sheet-ac52c",
+    "storage_bucket": "smart-sheet-ac52c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:244000408980:android:352cc7fbb81686e245bb81",
+        "android_client_info": {
+          "package_name": "com.example.ble_test"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA1Y4SftorhiUpR8ZhJldeS1cy512whv4g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

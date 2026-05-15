@@ -124,7 +124,14 @@ fun HeatmapSwitcher(
             update = { view ->
                 try {
                     val slope = 129.5
-                    val chunkedData = if (data.size == 1600) data.chunked(40) else List(40) { List(40) { 0.0 } }
+//                    val chunkedData = if (data.size == 1600) data.chunked(40) else List(40) { List(40) { 0.0 } }
+                    val chunkedData = if (data.size == 1600) {
+                        data.map { v -> if ((v ?: 0) < 30) 0 else v } // filter values <30
+                            .chunked(40)
+                    } else {
+                        List(40) { List(40) { 0.0 } }
+                    }
+
                     val maxVal = data.maxOfOrNull { it ?: 0 } ?: 0
                     Log.d("HeatmapSwitcher", "💡 Max raw input: $maxVal")
 

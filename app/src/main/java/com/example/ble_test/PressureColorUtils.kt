@@ -88,19 +88,26 @@ import androidx.compose.ui.unit.sp
 //        }
 //    }
 fun mapValueToColor(value: Int?): Color {
-    if (value == null) return Color.White
+    if (value == null || value < 30) return Color.White  // ✅ cut off everything <30mmHg
 
-    // Pressure in mmHg
-    val mmHg = value.coerceIn(0, 100)
+    val mmHg = value.coerceIn(30, 200)
 
     return when (mmHg) {
-        in 0..5 -> interpolateColor(white, lightBlue, mmHg / 5f)
-        in 6..15 -> interpolateColor(lightBlue, blue, (mmHg - 5) / 10f)
-        in 16..25 -> interpolateColor(blue, green, (mmHg - 15) / 10f)
-        in 26..40 -> interpolateColor(green, yellow, (mmHg - 25) / 15f)
-        in 41..60 -> interpolateColor(yellow, orange, (mmHg - 40) / 20f)
-        in 61..80 -> interpolateColor(orange, red, (mmHg - 60) / 20f)
-        in 81..100 -> interpolateColor(red, darkRed, (mmHg - 80) / 20f)
+//        in 0..5 -> interpolateColor(white, lightBlue, mmHg / 5f)
+//        in 6..15 -> interpolateColor(lightBlue, blue, (mmHg - 5) / 10f)
+//        in 16..25 -> interpolateColor(blue, green, (mmHg - 15) / 10f)
+//        in 26..40 -> interpolateColor(green, yellow, (mmHg - 25) / 15f)
+//        in 41..60 -> interpolateColor(yellow, orange, (mmHg - 40) / 20f)
+//        in 61..80 -> interpolateColor(orange, red, (mmHg - 60) / 20f)
+//        in 81..100 -> interpolateColor(red, darkRed, (mmHg - 80) / 20f)
+//        else -> darkRed
+
+        in 30..60 -> interpolateColor(lightBlue, blue, (mmHg - 30) / 30f)
+        in 61..90 -> interpolateColor(blue, green, (mmHg - 60) / 30f)
+        in 91..120 -> interpolateColor(green, yellow, (mmHg - 90) / 30f)
+        in 121..150 -> interpolateColor(yellow, orange, (mmHg - 120) / 30f)
+        in 151..180 -> interpolateColor(orange, red, (mmHg - 150) / 30f)
+        in 181..200 -> interpolateColor(red, darkRed, (mmHg - 180) / 20f)
         else -> darkRed
     }
 }
@@ -142,17 +149,18 @@ fun mapValueToColor(value: Int?): Color {
                 .padding(horizontal = 15.dp), //left and right padding
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+//            Text("0", fontSize = 10.sp)
+//            Text("20", fontSize = 10.sp)
+//            Text("40", fontSize = 10.sp)
+//            Text("60", fontSize = 10.sp)
+//            Text("80", fontSize = 10.sp)
+//            Text("100+", fontSize = 10.sp)
             Text("0", fontSize = 10.sp)
-            Text("20", fontSize = 10.sp)
             Text("40", fontSize = 10.sp)
-            Text("60", fontSize = 10.sp)
             Text("80", fontSize = 10.sp)
-            Text("100+", fontSize = 10.sp)
+            Text("120", fontSize = 10.sp)
+            Text("160", fontSize = 10.sp)
+            Text("200+", fontSize = 10.sp)
 
-//            Text(text = "0", fontSize = 10.sp)
-//            Text(text = "100", fontSize = 10.sp)
-//            Text(text = "200", fontSize = 10.sp)
-//            Text(text = "300", fontSize = 10.sp)
-//            Text(text = "400+", fontSize = 10.sp)
         }
     }
