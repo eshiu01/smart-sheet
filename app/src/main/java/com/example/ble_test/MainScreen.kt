@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ble_test.isCapturingBaseline
 import android.util.Log
-
+// where is heat map reading csv file from playback rn but just want real time data
 @Composable
 fun MainContent(
     connectionStatus: String,

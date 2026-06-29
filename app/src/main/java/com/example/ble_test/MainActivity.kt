@@ -98,7 +98,10 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import com.google.firebase.ktx.Firebase
 import com.google.firebase.storage.ktx.storage
-
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlin.math.sign
+import kotlin.math.max
 
 
 
@@ -108,6 +111,20 @@ var isCapturingBaseline by mutableStateOf(false)
 var sensorData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
 var baselineData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
 var heatmapData by mutableStateOf(Array<Int?>(ROWS * COLS) { null })   //TODO do we need 3200?
+
+// Noise filtering pipeline (ported from smart-sheet-filter): wavelet denoise + Kalman smoothing,
+// gated by a per-taxel stability check so only noisy/unstable readings get filtered.
+private const val DWT_LEVELS = 8 // 2^3=8 level DWT
+private const val STABILITY_WINDOW = 8
+val texelHistory = Array(ROWS * COLS) { ArrayDeque<UInt>(DWT_LEVELS) }
+val texelStabilityBuffer = Array(ROWS * COLS) { ArrayDeque<UInt>(STABILITY_WINDOW) }
+var waveletfilteredData by mutableStateOf(Array<UInt?>(ROWS * COLS) { null })
+
+val kalmanFilters = Array(ROWS * COLS) { OptimizedKalmanFilter() }
+private const val FILTER_GAIN = 1_000_000
+private const val FILTER_SLOPE = 100.9 // RAW COUNTS/mmHg, calibrated for 300K excitation
+private const val FILTER_MAXP = 200 // mmHg
+private val stabilityThreshold = FILTER_SLOPE * FILTER_MAXP * 0.2
 
 @Suppress("DEPRECATION")
 @SuppressLint("MissingPermission")
@@ -147,8 +164,8 @@ class MainActivity : ComponentActivity() {
     private var connect_successful_flag = false
     private var isSavingData by mutableStateOf(false)
 
-    // You can toggle between BLE vs. CSV-mode. For now, set this true for CSV testing:
-    private var useCsvDeltaMode = true
+    // You can toggle between BLE vs. CSV-mode. Set false to display live BLE sensor data on the heatmap.
+    private var useCsvDeltaMode = false
 
     // Use `state` to store the current CSV frame for Compose
     private var csvFrame by mutableStateOf<Array<Int?>>(Array(ROWS * COLS) { null })
@@ -1455,6 +1472,9 @@ class MainActivity : ComponentActivity() {
 //                writeDataToCSV()
                 csvLogger.logSensorData(sensorData)
             }
+
+            // Denoise the raw sensor data (wavelet + Kalman) before it reaches the heatmap
+            filterNoise(sensorData)
         } else {
             Log.d(
                 "Sensor Data Update",
@@ -1473,6 +1493,60 @@ class MainActivity : ComponentActivity() {
         updateHeatmapData()
     }
 
+    // Noise filtering pipeline: for each taxel, only run the wavelet+Kalman denoise if the
+    // recent readings are "stable" (i.e. not an outlier/noise spike); otherwise pass the raw value through.
+    @Synchronized
+    private fun filterNoise(rawSensorData: Array<UInt?>) {
+        for (i in rawSensorData.indices) {
+            val value = rawSensorData[i] ?: 0u
+
+            val stabilityBuffer = texelStabilityBuffer[i]
+            if (stabilityBuffer.size >= STABILITY_WINDOW) stabilityBuffer.removeFirst()
+            stabilityBuffer.addLast(value)
+
+            val filterBuffer = texelHistory[i]
+            if (filterBuffer.size >= DWT_LEVELS) filterBuffer.removeFirst()
+            filterBuffer.addLast(value)
+
+            if (stabilityBuffer.size == STABILITY_WINDOW) {
+                val current = stabilityBuffer.last().toInt()
+
+                val isStable = stabilityBuffer.take(STABILITY_WINDOW - 1).all { pastValue ->
+                    val delta = abs(current - pastValue.toInt()) / max(pastValue.toInt(), 1).toDouble() * FILTER_GAIN
+                    delta <= stabilityThreshold
+                }
+
+                if (isStable && filterBuffer.size == DWT_LEVELS) {
+                    if (kalmanFilters[i].x == 0.0 && texelHistory[i].isNotEmpty()) {
+                        kalmanFilters[i].x = texelHistory[i].last().toDouble()
+                    }
+
+                    val input = filterBuffer.map { it.toDouble() }.toDoubleArray()
+
+                    val (a1, d1) = dwtDb4(input)
+                    val (a2, d2) = dwtDb4(a1)
+                    val (a3, d3) = dwtDb4(a2)
+
+                    val d1Clean = softThreshold(d1, bayesShrinkThreshold(d1))
+                    val d2Clean = softThreshold(d2, bayesShrinkThreshold(d2))
+                    val d3Clean = softThreshold(d3, bayesShrinkThreshold(d3))
+
+                    val a2Re = idwtDb4(a3, d3Clean)
+                    val a1Re = idwtDb4(a2Re, d2Clean)
+                    val denoised = idwtDb4(a1Re, d1Clean)
+
+                    val kalmanSmoothed = kalmanFilters[i].update(denoised.last())
+                    val clamped = kalmanSmoothed.coerceIn(0.0, UInt.MAX_VALUE.toDouble())
+                    waveletfilteredData[i] = clamped.toUInt()
+                } else {
+                    waveletfilteredData[i] = value
+                }
+            } else {
+                waveletfilteredData[i] = value
+            }
+        }
+    }
+
 
     @Synchronized
     private fun updateHeatmapData() {
@@ -1480,10 +1554,10 @@ class MainActivity : ComponentActivity() {
 
         val slopeMap = loadSlopeMap(this)
 
-        // --- 1) Compute mmHg and kPa arrays ---
+        // --- 1) Compute mmHg and kPa arrays (using noise-filtered sensor data) ---
         val pressureMmHg = Array(ROWS * COLS) { i ->
             val b = baselineData[i]?.toFloat() ?: 0f
-            val s = sensorData[i]?.toFloat() ?: 0f
+            val s = (waveletfilteredData[i] ?: sensorData[i])?.toFloat() ?: 0f
             val delta = b - s
             val slope = slopeMap[i / COLS][i % COLS]
             if (slope != 0f) delta / slope else 0f // mmHg
@@ -1587,6 +1661,88 @@ class MainActivity : ComponentActivity() {
     }
 
 
+}
+
+// -- Optimized Kalman Filter (OKF): zero-delay smoothing applied after wavelet denoising --
+class OptimizedKalmanFilter(
+    var x: Double = 0.0,   // Estimated value
+    var P: Double = 1.0,   // Estimation error variance
+    var Q: Double = 15.0,  // Process noise
+    var R: Double = 3.0,   // Measurement noise (adaptive)
+    val alpha: Double = 0.00 // Learning rate for R
+) {
+    @Synchronized
+    fun update(z: Double): Double {
+        val P_pred = P + Q
+        val K = P_pred / (P_pred + R)
+        val x_pred = x
+        val residual = z - x_pred
+
+        x = x_pred + K * residual
+        P = (1 - K) * P_pred
+        R = (1 - alpha) * R + alpha * (residual * residual)
+
+        return x
+    }
+}
+
+// DB4 Wavelet Part...
+val db4ScalingFilter = doubleArrayOf(
+    0.2303778133088964,
+    0.7148465705529154,
+    0.6308807679298587,
+    -0.027983769416859854,
+    -0.18703481171888114,
+    0.030841381835560763,
+    0.0328830116668852,
+    -0.010597401784997278
+)
+
+val db4WaveletFilter = DoubleArray(8) { i ->
+    val coeff = db4ScalingFilter[7 - i]
+    if (i % 2 == 0) coeff else -coeff
+}
+
+fun dwtDb4(input: DoubleArray): Pair<DoubleArray, DoubleArray> {
+    val n = input.size
+    val half = n / 2
+    val approx = DoubleArray(half)
+    val detail = DoubleArray(half)
+
+    for (i in 0 until half) {
+        for (k in db4ScalingFilter.indices) {
+            val j = (2 * i + k) % n // circular convolution
+            approx[i] += db4ScalingFilter[k] * input[j]
+            detail[i] += db4WaveletFilter[k] * input[j]
+        }
+    }
+    return Pair(approx, detail)
+}
+
+fun bayesShrinkThreshold(detail: DoubleArray): Double {
+    val median = detail.map { abs(it) }.sorted()[detail.size / 2]
+    val sigma = median / 0.6745
+    val varY = detail.map { it * it }.average()
+    return if (varY == 0.0) 0.0 else (sigma * sigma / sqrt(max(varY - sigma * sigma, 1e-12)))
+}
+
+fun softThreshold(data: DoubleArray, threshold: Double): DoubleArray {
+    return data.map {
+        if (abs(it) < threshold) 0.0 else sign(it) * (abs(it) - threshold)
+    }.toDoubleArray()
+}
+
+fun idwtDb4(approx: DoubleArray, detail: DoubleArray): DoubleArray {
+    val n = approx.size * 2
+    val output = DoubleArray(n)
+
+    for (i in approx.indices) {
+        for (k in db4ScalingFilter.indices) {
+            val j = (2 * i + k) % n // circular overlap
+            output[j] += db4ScalingFilter[k] * approx[i] + db4WaveletFilter[k] * detail[i]
+        }
+    }
+    return output
 }
 
 //@Preview(showBackground = true)
